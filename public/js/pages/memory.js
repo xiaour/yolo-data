@@ -19,9 +19,9 @@ let memoryKinds = [];
 let memoryStats = {};
 let memoryMaintenance = { enabled: false, intervalMs: 0 };
 
-const filters = { keyword: '', themeId: '', noteState: 'PENDING' };
+const filters = { keyword: '', themeId: '', noteState: '' };
 
-const NOTE_STATE_LABELS = { PENDING: '待合并', MERGED: '已合并', ARCHIVED: '已归档' };
+const NOTE_STATE_LABELS = { REVIEW_REQUIRED: '待确认业务口径', PENDING: '待合并', MERGED: '已合并', ARCHIVED: '已归档' };
 
 // 「我的记忆」只允许看本人；只有从系统设置进入的记忆管理（管理员）才能切换用户。
 function isAllUsersView() {
@@ -142,6 +142,7 @@ function noteItem(note) {
         <p class="memory-note-meta">${escapeHtml(formatDate(note.createdAt))}</p>
       </div>
       <div class="memory-note-actions">
+        ${note.state === 'REVIEW_REQUIRED' ? `<button class="btn btn-primary" type="button" data-note-approve="${note.id}">确认口径</button>` : ''}
         ${note.state === 'MERGED' ? '' : `<button class="btn btn-quiet" type="button" data-note-archive="${note.id}">
           ${icon(archived ? 'saved' : 'file-text', archived ? '恢复' : '归档')}${archived ? '恢复待合并' : '归档'}
         </button>`}
@@ -397,7 +398,7 @@ async function openDistillDialog() {
       });
       document.getElementById('distillResult').innerHTML = result.count === 0
         ? '<p>本次没有识别到可沉淀的业务知识。</p>'
-        : `<p>已落成 ${result.count} 条笔记，去「合并笔记」即可整理进文档：</p><ul>${result.notes
+        : `<p>已落成 ${result.count} 条笔记，口径类需确认，偏好类可直接合并进文档：</p><ul>${result.notes
           .map((item) => `<li>${escapeHtml(item.content)}</li>`).join('')}</ul>`;
       toast(`沉淀完成，新增或更新 ${result.count} 条笔记`);
       await renderPage();
@@ -473,6 +474,17 @@ function bindActions(root) {
       } catch (error) {
         toast(error.message, 'error');
       }
+    });
+  });
+  root.querySelectorAll('[data-note-approve]').forEach(button => {
+    button.addEventListener('click', async () => {
+      try {
+        await api('/api/memories/notes/' + button.dataset.noteApprove, {
+          method: 'PATCH', body: JSON.stringify({ state: 'PENDING' }),
+        });
+        toast('口径已确认，可合并进记忆；正式指标定义仍优先。');
+        await renderPage();
+      } catch (error) { toast(error.message, 'error'); }
     });
   });
   root.querySelectorAll('[data-note-archive]').forEach((button) => {
@@ -612,7 +624,7 @@ async function renderMemoryPage(root) {
             </select></label>
           <label><span>笔记状态</span>
             <select class="select" id="memoryNoteStateFilter">
-              ${[['PENDING', '待合并'], ['MERGED', '已合并'], ['ARCHIVED', '已归档'], ['', '全部']].map(([code, label]) => (
+              ${[['REVIEW_REQUIRED', '待确认业务口径'], ['PENDING', '待合并'], ['MERGED', '已合并'], ['ARCHIVED', '已归档'], ['', '全部']].map(([code, label]) => (
     `<option value="${code}"${filters.noteState === code ? ' selected' : ''}>${label}</option>`
   )).join('')}
             </select></label>

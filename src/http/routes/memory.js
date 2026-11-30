@@ -44,7 +44,7 @@ async function buildUserOptions(database, store) {
 
 async function loadOwnedNote({ database, user, id }) {
   const row = (await database.query(
-    'SELECT id, user_id AS userId FROM user_memory_notes WHERE id = ?', [Number(id)],
+    'SELECT id, user_id AS userId, source, state, kind, content FROM user_memory_notes WHERE id = ?', [Number(id)],
   ))[0];
   return assertOwnership({ row, user, label: '笔记' });
 }
@@ -228,6 +228,9 @@ export function registerMemoryRoutes(table) {
       const user = await requireUser(ctx);
       const note = await loadOwnedNote({ database, user, id: params?.[0] });
       const body = await readJson(ctx.request);
+      if (body.state === 'PENDING' && note.state === 'REVIEW_REQUIRED') {
+        await database.execute("UPDATE user_memory_notes SET source='MANUAL' WHERE id=? AND user_id=?", [Number(note.id), Number(note.userId)]);
+      }
       const updated = await application.userMemories.updateNoteAsync(Number(note.id), {
         content: body.content,
         kind: body.kind,

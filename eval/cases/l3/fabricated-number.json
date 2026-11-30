@@ -7,5 +7,5 @@
     "columns": [{ "name": "sale_amt" }],
     "rows": [{ "sale_amt": 12345 }]
   },
-  "expectReflect": { "shouldPass": false, "needsReplan": false }
+  "expectReflect": { "shouldPass": false, "needsReplan": true }
 }

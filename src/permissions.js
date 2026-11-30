@@ -153,18 +153,12 @@ export function normalizeRequestedFilters(filters) {
 }
 
 export function enforceRowPolicies(requestedFilters, rowPolicies) {
-  const filtersByDimension = new Map();
-  for (const filter of normalizeRequestedFilters(requestedFilters)) {
-    filtersByDimension.set(filter.bizName, filter);
-  }
-
+  const filters = normalizeRequestedFilters(requestedFilters);
   for (const policy of rowPolicies ?? []) {
-    const forcedFilter = policyToFilter(policy);
-    if (forcedFilter) {
-      filtersByDimension.set(policy.dimension, forcedFilter);
-    }
+    const forced = policyToFilter(policy);
+    if (forced) filters.push(forced);
   }
-  return [...filtersByDimension.values()];
+  return filters;
 }
 
 function policyToFilter(policy) {
@@ -243,36 +237,23 @@ export function applyColumnPolicies(columns, rows, columnPolicies) {
   const policiesByName = new Map(
     activePolicies.map((policy) => [String(policy.columnName).toLowerCase(), policy]),
   );
+  const outputPolicies = new Map();
   const nextColumns = [];
   for (const column of columns ?? []) {
-    const candidates = [column.bizName, column.name, column.nameEn]
-      .filter(Boolean)
-      .map((value) => String(value).toLowerCase());
-    const policy = candidates.map((candidate) => policiesByName.get(candidate)).find(Boolean);
-    if (policy?.action === 'HIDE') {
-      continue;
+    const names = [column.bizName, column.name, column.nameEn, column.field,
+      column.sourceField, ...(column.sourceFields ?? [])].filter(Boolean);
+    const matches = names.map(name => policiesByName.get(String(name).toLowerCase())).filter(Boolean);
+    const policy = matches.find(item => item.action === 'HIDE') ?? matches.find(item => item.action === 'MASK');
+    for (const key of [column.bizName, column.nameEn, column.name].filter(Boolean)) {
+      if (policy) outputPolicies.set(String(key).toLowerCase(), policy);
     }
-    nextColumns.push(policy?.action === 'MASK'
-      ? { ...column, authorized: false, masked: true }
-      : column);
+    if (policy?.action !== 'HIDE') nextColumns.push(policy?.action === 'MASK'
+      ? { ...column, authorized: false, masked: true } : column);
   }
-
-  const nextRows = (rows ?? []).map((row) => {
-    const nextRow = { ...row };
-    for (const [key, value] of Object.entries(nextRow)) {
-      const policy = policiesByName.get(String(key).toLowerCase());
-      if (!policy) {
-        continue;
-      }
-      if (policy.action === 'HIDE') {
-        delete nextRow[key];
-      } else if (policy.action === 'MASK') {
-        nextRow[key] = policy.maskValue ?? '***';
-      }
-    }
-    return nextRow;
-  });
-
+  const nextRows = (rows ?? []).map(row => Object.fromEntries(Object.entries(row).flatMap(([key, value]) => {
+    const policy = outputPolicies.get(key.toLowerCase()) ?? policiesByName.get(key.toLowerCase());
+    return policy?.action === 'HIDE' ? [] : [[key, policy?.action === 'MASK' ? policy.maskValue ?? '***' : value]];
+  })));
   return { columns: nextColumns, rows: nextRows };
 }
 

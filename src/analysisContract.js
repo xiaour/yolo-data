@@ -249,6 +249,11 @@ export function validateAnalysisResult(payload, {
 export function buildAnalysisContractPrompt() {
   return [
     '分析结果契约（生成代码时必须把结果写到 output/analysis.json）：',
+    '正式报告额外需要 bindings 数组，每个非空数值（totals.base/current/delta 及 rows.<索引>.base/current/delta/changeRate/share/contribution/rank）必须有唯一 target 和 expression。',
+    'expression 只能引用本轮 inputArtifactIds 中的查询快照，例如 {op:"SOURCE",artifactId:"实际产物ID",dataHash:"工具返回的数据哈希",field:"实际结果字段",aggregation:"VALUE|SUM|MIN|MAX|COUNT|COUNT_DISTINCT",filters:[{field:"字段",operator:"=",value:"分组值"}]}。VALUE 必须唯一命中。',
+    '派生表达式支持 {op:"SUBTRACT|ADD|MULTIPLY|DIVIDE",left:<表达式>,right:<表达式>} 及 {op:"ABS",value:<表达式>}，禁止常量或通过自生成文件证明自身数值。',
+    'base/current 只允许 SOURCE 的 VALUE 或可加指标 SUM，其他统计应先查询；无法核验或不适用的数值写 null，不要填 0。报告行 key/label 应使用真实分组值，整体使用 all。',
+    '报告数值将由平台独立复算；需要补充信息时先编译并执行补充查询，每份快照保持独立。原因和机会只能作为待验证假设，不得宣称因果已证实。',
     JSON.stringify({
       version: ANALYSIS_CONTRACT_VERSION,
       kind: '自报类型标签，例如 ATTRIBUTION / TREND / COMPOSITION，平台不解释其含义',

@@ -17,6 +17,7 @@ export const NOTE_SOURCES = {
 
 export const NOTE_STATES = {
   PENDING: '待合并',
+  REVIEW_REQUIRED: '待确认业务口径',
   MERGED: '已合并',
   ARCHIVED: '已归档',
 };

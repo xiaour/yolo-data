@@ -1,3 +1,5 @@
+import { AnalysisEvidenceRun } from './analysisEvidenceRun.js';
+import { assertSemanticVersion, attachGovernedMetrics, governedSemanticPolicy, datasetSemanticSnapshot, semanticVersion } from './metricSemantics.js';
 import { suggestChart } from './chart.js';
 import { createAgentToolExecutor } from './agentToolExecutor.js';
 import { createAgentDatasetToolHandlers } from './agentDatasetToolHandlers.js';
@@ -35,7 +37,7 @@ import {
   resolveArtifactReusePolicy,
 } from './queryIntent.js';
 import { DataAgentWorkflow } from './workflow.js';
-import { reflectOnAnswer, createHarnessJudge, REFLECTION_VERSION } from './reflection.js';
+import { checkNumericConsistency, reflectOnAnswer, createHarnessJudge, REFLECTION_VERSION } from './reflection.js';
 import {
   createTraceId,
   currentTraceId,
@@ -193,6 +195,8 @@ const TOOL_DEFINITIONS = [
           },
           indicatorId: { type: 'string' },
           datasetId: { type: 'integer' },
+          evidencePurpose: { type: 'string', description: 'Why a supplemental query is needed.' },
+          parentContractId: { type: 'string', description: 'Previously executed contract in this analysis run.' },
           conditions: {
             type: 'array',
             minItems: 1,
@@ -2286,7 +2290,9 @@ export class MetricAgentService {
         requested: 'fast', resolved: 'fast', reason: 'legacy_runtime', harness: fastHarness,
       };
     const activeHarness = runtimeDecision.harness;
+    const semanticCatalog = filterIndicatorsByScope(await this.database.localIndicators?.listAsync({ limit: 500, enabledOnly: true }) ?? [], scope);
     const capabilityVersion = createCapabilityVersion({
+      indicators: semanticCatalog.map(item => ({ id: item.id, version: semanticVersion(item.raw?.semanticDefinition ?? item) })),
       themeId: theme.id,
       themePrompt: theme.systemPrompt ?? '',
       semanticPolicy: theme.semanticPolicy ?? null,
@@ -2295,8 +2301,11 @@ export class MetricAgentService {
         baseUrl: resolvedThemeModel?.baseUrl ?? '',
         model: resolvedThemeModel?.model ?? '',
       },
-      skills: skills.map((skill) => ({ code: skill.code, version: skill.version ?? null, status: skill.status })),
-      datasets: businessDatasets.map((dataset) => dataset.id),
+      skills: skills.map(skill => ({ code: skill.code, contentHash: skill.contentHash ?? semanticVersion(skill), status: skill.status })),
+      datasets: await Promise.all(businessDatasets.map(async dataset => ({
+        id: dataset.id, version: datasetSemanticSnapshot(dataset,
+          await this.businessDatasets.getDatasetFieldsAsync(dataset.id, true)).version,
+      }))),
       scope: {
         indicators: scope.allowedIndicatorIds,
         dimensions: scope.allowedDimensions,
@@ -2585,6 +2594,7 @@ export class MetricAgentService {
       indicatorDetails: new Map(),
       datasetDefinitions: new Map(),
     };
+    const evidenceRun = new AnalysisEvidenceRun({ contextVersion: capabilityVersion });
     const compiledContracts = new Map();
     let invalidContractAttempts = 0;
     // 本轮契约编译里出现的「过滤值未唯一命中」候选值：它比其它阻塞项优先，
@@ -2994,6 +3004,7 @@ export class MetricAgentService {
         internalMetrics: boundContract?.internalMetrics,
         analysisPipeline: boundContract?.analysisPipeline,
         limitPolicy: boundContract?.limitPolicy,
+        semanticBinding: boundContract?.semanticBinding,
       });
       const fingerprint = queryFingerprint(queryContract);
       const fingerprintExecution = lockedExecutions.get(fingerprint);
@@ -3317,7 +3328,7 @@ export class MetricAgentService {
           'business_vocabulary', { question: source }, skills,
         ),
       });
-      progressiveAnswer.emit(summary);
+      // Stream only after result validation and reflection.
       const queryScope = buildQueryScopeSummary({
         subjectName: indicator.name,
         columns: secureResult.columns,
@@ -3518,6 +3529,7 @@ export class MetricAgentService {
           fields = rawFields;
         }
       }
+      fields = attachGovernedMetrics(semanticCatalog, dataset, fields, resolvedQuestion);
       confirmationState.confirmedDatasetIds.add(String(dataset.id));
       confirmationState.datasetDefinitions.set(String(dataset.id), {
         dataset,
@@ -3554,6 +3566,7 @@ export class MetricAgentService {
           role: field.role,
           semanticType: field.semanticType,
           aggregator: field.aggregator,
+          governedMetric: field.governedMetric ?? null,
           allowedOperators: field.allowedOperators,
           description: field.description,
           values: field.values ?? [],
@@ -3834,6 +3847,7 @@ export class MetricAgentService {
         internalMetrics: boundContract?.internalMetrics,
         analysisPipeline: boundContract?.analysisPipeline,
         limitPolicy: boundContract?.limitPolicy,
+        semanticBinding: boundContract?.semanticBinding,
       });
       const fingerprint = queryFingerprint(queryContract);
       const fingerprintExecution = lockedExecutions.get(fingerprint);
@@ -3928,6 +3942,9 @@ export class MetricAgentService {
       const result = results[0];
       const rawTruncated = results.some((item) => item.truncated === true);
       const intentionalTopN = Number(queryContract?.limitPolicy?.intentionalTopN) || null;
+      if (rawTruncated && queryContract.limitPolicy?.requiresCompleteRows) {
+        throw Object.assign(new Error('查询结果未完整返回，不能计算总体占比或完整分析。请缩小范围或补充分母查询。'), { code: 'INCOMPLETE_ANALYSIS_EVIDENCE' });
+      }
       const resultTruncated = rawTruncated && !intentionalTopN;
       if (resultTruncated) {
         emit({
@@ -4262,7 +4279,7 @@ export class MetricAgentService {
           limit: result.limit ?? effectivePlan.limit,
         },
       });
-      progressiveAnswer.emit(summary);
+      // Stream only after result validation and reflection.
       const queryScope = buildQueryScopeSummary({
         subjectName: dataset.name,
         columns: secureResult.columns,
@@ -4494,7 +4511,7 @@ export class MetricAgentService {
           sourceType,
           dataset,
           datasetFields: fields,
-          theme,
+          theme: governedSemanticPolicy(theme, semanticCatalog, dataset),
           scope,
           draft: args,
           sourceContext,
@@ -4624,20 +4641,13 @@ export class MetricAgentService {
     };
 
     const executeQueryContract = async (args) => {
-      if (
-        analysisRequest.requiresPostQueryAnalysis
-        && queryExecutions.length > carriedExecutionCount
-      ) {
-        throw new Error(
-          '分析任务的证据快照已经锁定，不得再次查询。请使用 execute_analysis_code 处理已返回的 workspaceArtifactId。',
-        );
-      }
       startWorkflowStage('VALIDATE', '校验查询契约');
       const contractId = String(args.contractId ?? '');
       const contract = compiledContracts.get(contractId);
       if (!contract) {
         throw new Error('查询契约不存在或已失效，请重新编译后再执行');
       }
+      if (analysisRequest.requiresPostQueryAnalysis) evidenceRun.admit(contract);
       let indicator = null;
       let dataset = null;
       if (contract.sourceType === 'INDICATOR') {
@@ -4651,6 +4661,22 @@ export class MetricAgentService {
         if (!dataset) {
           throw new Error('查询契约缺少已确认的数据集口径');
         }
+      }
+      if (dataset) {
+        const current = await this.resolveContextAsync(user.id, theme.id);
+        if (contract.semanticBinding?.permissionVersion !== semanticVersion(current.scope)) {
+          throw Object.assign(new Error('权限已发生变更，请重新发起查询。'), { code: 'EXECUTION_SCOPE_CHANGED' });
+        }
+        const freshDataset = current.businessDatasets.find(item => Number(item.id) === Number(dataset.id));
+        if (!freshDataset) throw Object.assign(new Error('数据集授权已失效'), { statusCode: 403 });
+        dataset = freshDataset;
+        const freshCatalog = filterIndicatorsByScope(await this.database.localIndicators?.listAsync({ limit: 500, enabledOnly: true }) ?? [], scope);
+        if (contract.semanticBinding?.policyVersion !== semanticVersion({ systemPrompt: current.theme.systemPrompt ?? '',
+          semanticPolicy: governedSemanticPolicy(current.theme, freshCatalog, dataset).semanticPolicy ?? {} })) {
+          throw Object.assign(new Error('主题语义策略已变更，请重新编译查询契约。'), { code: 'SEMANTIC_VERSION_CHANGED' });
+        }
+        assertSemanticVersion(contract.semanticBinding, dataset, attachGovernedMetrics(freshCatalog, dataset,
+          await this.businessDatasets.getDatasetFieldsAsync(dataset.id, true), resolvedQuestion));
       }
       const review = this.queryContractCompiler.review(contract, {
         indicator,
@@ -4687,6 +4713,8 @@ export class MetricAgentService {
         datasetId: contract.datasetId,
         __contract: contract,
       });
+      evidenceRun.record({ contractId: contract.id, queryArtifactId: result.workspaceArtifactId, dataHash: result.dataHash,
+        queryFingerprint: result.queryFingerprint });
       return {
         ...result,
         stopAgent: !analysisRequest.requiresPostQueryAnalysis,
@@ -4728,6 +4756,7 @@ export class MetricAgentService {
       emit,
       validateAnalysisOutputsAsync,
       requireAnalysisReport: analysisRequest.requiresReport,
+      getEvidenceArtifactIds: () => queryExecutions.map(item => item.queryArtifactId).filter(Boolean),
       onAnalysisValidated: (analysis) => {
         latestValidatedAnalysis = analysis;
       },
@@ -5558,6 +5587,7 @@ export class MetricAgentService {
               .join('；') || '结果验证未通过',
           ),
         );
+        throw Object.assign(new Error('结果验证未通过，不能发布正式答案。'), { code: 'RESULT_VALIDATION_FAILED' });
       } else if (validationStatus === 'SKIPPED') {
         workflow.skip('RESULT_VALIDATION', '当前主题未启用外部结果验证 Skill');
       } else {
@@ -5603,6 +5633,9 @@ export class MetricAgentService {
     const deterministicMessage = currentExecutions.length > 0
       ? currentExecutions.map((execution) => execution.finalMessage).join('\n\n')
       : '';
+    if (analysisRequest.requiresReport && !latestValidatedAnalysis?.valid) {
+      throw Object.assign(new Error('分析报告未通过输入快照对账，未发布正式结论。'), { code: 'REPORT_EVIDENCE_REQUIRED' });
+    }
     const reportMessage = analysisRequest.requiresReport && latestValidatedAnalysis?.valid
       ? latestValidatedAnalysis.report
       : '';
@@ -5719,7 +5752,9 @@ export class MetricAgentService {
     const reflection = await this._runReflection({
       question: resolvedQuestion,
       answer: finalMessage,
-      result: lastQueryResult,
+      result: latestValidatedAnalysis?.valid
+        ? { columns: [], rows: [latestValidatedAnalysis.normalized.totals, ...latestValidatedAnalysis.normalized.rows] }
+        : lastQueryResult,
       contract: lastSemanticParse,
       harness: activeHarness,
       depth: replanDepth,
@@ -5729,6 +5764,9 @@ export class MetricAgentService {
     // persistence and hands control back to the replan loop. A passing
     // reflection — or one that has exhausted the budget — persists normally.
     const shouldReplan = Boolean(reflection.needsReplan) && replanDepth < maxReplanDepth;
+    if (!reflection.passed && !shouldReplan) {
+      throw Object.assign(new Error('结果反思校验未通过，未发布正式结论。'), { code: 'ANSWER_PUBLICATION_BLOCKED' });
+    }
     startWorkflowStage('REFLECT', '执行后反思');
     if (shouldReplan) {
       failWorkflowStage('REFLECT', new Error(reflection.hint || '需要换策略重规划'));
@@ -5759,6 +5797,7 @@ export class MetricAgentService {
         message: '未发现可验证的查询证据，已阻止生成推测性数据答案。',
       });
     }
+    if (!shouldReplan) progressiveAnswer.emit(finalMessage);
     const workflowSnapshot = workflow.finish(finalMessage, { warnings: workflowWarnings });
     const taskState = completeTaskState({
       contextTask: conversationContext.taskState,
@@ -5796,6 +5835,7 @@ export class MetricAgentService {
       clarificationPolicy,
       clarification: structuredClarification,
       answerEvidence,
+      analysisRun: evidenceRun.manifest(),
       reflection,
       gateSummary: lastSemanticParse?.gateSummary ?? null,
       user: {
@@ -6083,16 +6123,17 @@ export class MetricAgentService {
 
   async _runReflection({ question, answer, result, contract, harness, depth, judgeTimeoutMs }) {
     if (this.config?.reflection?.enabled === false) {
+      const numeric = checkNumericConsistency({ answer, result });
       return {
         version: REFLECTION_VERSION,
         depth,
-        passed: true,
-        needsReplan: false,
         hint: null,
         judgeUsed: false,
         degraded: true,
         skipped: true,
-        checks: [],
+        checks: [numeric],
+        passed: numeric.pass,
+        needsReplan: !numeric.pass,
       };
     }
     const judge = createHarnessJudge(harness);

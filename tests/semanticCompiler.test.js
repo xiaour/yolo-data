@@ -77,7 +77,7 @@ test('semantic compiler validates and binds query plans', () => {
   assert.equal(validation.valid, true);
 
   const effective = compiler.bindPermissions(plan, scope);
-  assert.deepEqual(effective.filters, [{
+  assert.deepEqual(effective.filters, [{ bizName: 'region', operator: 'IN', value: ['华南'], source: 'AGENT', scope: 'ROW' }, {
     bizName: 'region',
     operator: 'IN',
     value: ['华东'],

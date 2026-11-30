@@ -1,3 +1,4 @@
+import { bindMetricSemantics, semanticVersion } from './metricSemantics.js';
 import crypto from 'node:crypto';
 import {
   buildPreviousAlignedWindow,
@@ -221,7 +222,7 @@ function normalizeMetricFields(metrics, available, issues, fieldType = 'METRIC')
     const resolved = resolution?.item ?? null;
     const field = canonicalField(resolved, fieldType);
     const aggregator = String(
-      (typeof metric === 'object' ? metric?.aggregator : null) ?? 'SUM',
+      (typeof metric === 'object' ? metric?.aggregator : null) ?? resolved?.aggregator ?? 'SUM',
     ).toUpperCase();
     if (!field) {
       issues.push({
@@ -1006,7 +1007,7 @@ function validateDeterministicSignals({
         message: `问题要求排名前 ${topN}，但契约没有业务拆解维度。`,
       });
     }
-    if (Number(limit) > topN) {
+    if (Number(limit) > topN && !derivedMetrics.some(metric => metric.type === 'SHARE_OF_TOTAL')) {
       issues.push({
         level: 'ERROR',
         code: 'RANKING_LIMIT_MISMATCH',
@@ -1882,7 +1883,7 @@ export class QueryContractCompiler {
     const groupedShare = derivedMetrics.some((metric) => (
       metric.type === 'SHARE_OF_TOTAL'
     ));
-    const needsCompleteRows = !explicitTopN && (
+    const needsCompleteRows = groupedShare || (!explicitTopN && (
       attributionBreakdown
       || businessDimensionCount >= 2
       || crossTrend
@@ -1892,7 +1893,7 @@ export class QueryContractCompiler {
         && businessDimensionCount >= 1
         && timeWindows.length >= 2
       )
-    );
+    ));
     const limit = Math.max(
       1,
       Math.min(
@@ -1913,6 +1914,8 @@ export class QueryContractCompiler {
             ? 'COMPLETE_RESULT_SET'
             : 'REQUESTED_LIMIT',
       intentionalTopN: explicitTopN,
+      requiresCompleteRows: needsCompleteRows,
+      finalLimit: explicitTopN && groupedShare ? explicitTopN : null,
       expectedRowDensity: needsCompleteRows ? 'HIGH' : 'NORMAL',
     };
     const requestedCalculationType = String(
@@ -2143,7 +2146,33 @@ export class QueryContractCompiler {
         }；请补充业务语义包规则或改为明确字段。`,
       });
     }
+    const semanticBinding = normalizedSourceType === 'BUSINESS_DATASET' && dataset
+      ? bindMetricSemantics({ dataset, fields: datasetFields, metrics: metricFields, issues }) : null;
+    if (semanticBinding) {
+      for (const metric of semanticBinding.metrics.filter(item => item.governedMetric)) {
+        const definition = metric.governedMetric;
+        for (const window of timeWindows) {
+          if (window.dateField && window.dateField !== definition.timeField) issues.push({
+            level: 'ERROR', code: 'METRIC_TIME_FIELD_CONFLICT', message: '正式指标的时间字段与查询不一致。',
+          });
+          window.dateField = definition.timeField;
+        }
+        if (definition.allowedDimensions) for (const dimension of dimensionFields) {
+          if (!dimension.isTime && !definition.allowedDimensions.includes(dimension.field)) issues.push({
+            level: 'ERROR', code: 'METRIC_DIMENSION_CONFLICT', message: '维度不在正式指标允许范围内：' + dimension.field,
+          });
+        }
+      }
+      semanticBinding.policyVersion = semanticVersion({ systemPrompt: theme.systemPrompt ?? '', semanticPolicy: theme.semanticPolicy ?? {} });
+      semanticBinding.permissionVersion = semanticVersion(scope);
+      if (theme.semanticPolicy?.policies?.requireGovernedMetrics === true && semanticBinding.metrics.some(metric => metric.status !== 'GOVERNED')) {
+        issues.push({ level: 'ERROR', code: 'GOVERNED_METRIC_REQUIRED', message: '当前主题仅允许正式指标，请先登记并绑定 semanticDefinition。' });
+      }
+    }
     const contract = {
+      semanticBinding,
+      evidencePurpose: String(draft.evidencePurpose ?? '').trim().slice(0, 500),
+      parentContractId: draft.parentContractId ?? null,
       version: 1,
       compilerVersion: CONTRACT_COMPILER_VERSION,
       id: crypto.randomUUID(),

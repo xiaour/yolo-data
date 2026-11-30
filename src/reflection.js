@@ -23,12 +23,10 @@ import { responseOutputText } from './harness.js';
 export const REFLECTION_VERSION = '1.0.0';
 
 // Relative tolerance for headline magnitude matching (numeric backstop).
-const NUM_REL_TOLERANCE = 0.02;
+const NUM_REL_TOLERANCE = 0.001;
 // An answer number is "significant" (worth verifying) at/above this magnitude
 // or when it carries a 万/亿 scale unit.
 const SIGNIFICANT_MAGNITUDE = 100;
-// Log-order tolerance: a headline within 10x of *some* result magnitude passes.
-const LOG_ORDER_TOLERANCE = 1;
 const DEFAULT_JUDGE_TIMEOUT_MS = 20_000;
 
 // ---------------------------------------------------------------------------
@@ -51,9 +49,9 @@ const STOPWORDS = new Set([
 ]);
 
 function extractNumbers(text) {
-  const raw = String(text ?? '');
+  const raw = String(text ?? '').replace(/\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?|\d{4}年/g, '');
   const matches = raw.match(
-    /(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:万|亿|w|千|百|个|家|元|万元|亿元|百分比|倍|%|percent)?/gi,
+    /[+\-−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:万|亿|w|千|百|个|家|元|万元|亿元|百分比|倍|%|percent)?/gi,
   ) ?? [];
   const values = [];
   for (const m of matches) {
@@ -61,7 +59,7 @@ function extractNumbers(text) {
     if (!numPart) {
       continue;
     }
-    let value = Number(numPart[0].replaceAll(',', ''));
+    let value = Number(numPart[0].replaceAll(',', '')) * (/^[-−]/.test(m) ? -1 : 1);
     if (!Number.isFinite(value)) {
       continue;
     }
@@ -111,7 +109,7 @@ function resultMagnitudes(result) {
     for (const row of rows) {
       const n = Number(row?.[key]);
       if (Number.isFinite(n)) {
-        const scaled = Math.abs(n * scale);
+        const scaled = n * scale;
         if (scaled !== 0) {
           magnitudes.push(scaled);
         }
@@ -130,7 +128,7 @@ function resultMagnitudes(result) {
     for (const value of Object.values(row)) {
       const n = typeof value === 'number' ? value : Number(value);
       if (Number.isFinite(n) && n !== 0) {
-        magnitudes.push(Math.abs(n));
+        magnitudes.push(n);
       }
     }
   }
@@ -153,7 +151,7 @@ function resultMagnitudes(result) {
         }
       }
       if (has && sum !== 0) {
-        magnitudes.push(Math.abs(sum));
+        magnitudes.push(sum);
       }
     }
   }
@@ -231,7 +229,7 @@ export function checkNumericConsistency({ answer, result }) {
     };
   }
   const numbers = extractNumbers(answer).filter(
-    (item) => item.value >= SIGNIFICANT_MAGNITUDE
+    (item) => Math.abs(item.value) >= SIGNIFICANT_MAGNITUDE
       || item.unit === '万'
       || item.unit === '亿'
       || item.unit === 'w'
@@ -247,7 +245,7 @@ export function checkNumericConsistency({ answer, result }) {
   }
   // The headline is the largest-magnitude number the answer states.
   const headline = numbers.reduce(
-    (max, item) => (item.value > max.value ? item : max),
+    (max, item) => (Math.abs(item.value) > Math.abs(max.value) ? item : max),
     numbers[0],
   );
   const maxResult = Math.max(...magnitudes);
@@ -257,8 +255,7 @@ export function checkNumericConsistency({ answer, result }) {
       return false;
     }
     const rel = Math.abs(headline.value - r) / Math.max(Math.abs(headline.value), Math.abs(r));
-    const logDiff = Math.abs(Math.log10(Math.abs(headline.value)) - Math.log10(Math.abs(r)));
-    return rel <= NUM_REL_TOLERANCE || logDiff <= LOG_ORDER_TOLERANCE;
+    return Math.sign(headline.value) === Math.sign(r) && rel <= NUM_REL_TOLERANCE;
   });
   if (withinAny) {
     return {
@@ -465,11 +462,10 @@ export async function reflectOnAnswer({
   });
 
   // Whether to trigger a changed-strategy replan (not a clarification).
-  // Replan is driven by the intelligent Judge (③) or a high-confidence
-  // refusal-with-data (①). The heuristic numeric backstop (②) is recorded for
-  // observability but never auto-triggers a re-run, so unit/scale ambiguity
-  // cannot break the platform's determinism / idempotency guarantees.
-  const needsReplan = Boolean(strategy.needsReplan || answerable.refusalWithData);
+  // Numeric disagreement, a strategy failure or a refusal despite data can
+  // trigger a changed plan. Exhaustion must not turn a failed check into a
+  // successful publication.
+  const needsReplan = Boolean(!numeric.pass || strategy.needsReplan || answerable.refusalWithData);
 
   const passed = answerable.pass && numeric.pass && strategy.pass;
   const hint = needsReplan

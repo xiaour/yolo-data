@@ -11,7 +11,7 @@ import { responseOutputText } from './harness.js';
 
 const MIN_CONTENT_LENGTH = 4;
 const MAX_CONTENT_LENGTH = 400;
-const MIN_CONFIDENCE = 0.5;
+const MIN_CONFIDENCE = 0.8;
 
 const EXTRACT_SYSTEM_PROMPT = `你是问数平台的用户记忆抽取器。
 从一轮问数与回答中，抽取“可以跨会话复用的用户业务知识”，只保留稳定事实与偏好：
@@ -275,6 +275,7 @@ export class UserMemoryDistiller {
         kind: candidate.kind,
         content: candidate.content,
         source: 'DISTILLED',
+        state: candidate.kind === 'PREFERENCE' ? 'PENDING' : 'REVIEW_REQUIRED',
         sessionId,
       });
       if (note) {
@@ -302,7 +303,11 @@ export class UserMemoryDistiller {
     userId, themeId = null, auto = false, minPending = this.autoConsolidateAt,
   }) {
     const document = await this.store.ensureDocumentAsync(userId, themeId);
-    const notes = await this.store.pendingNotesAsync(userId, themeId);
+    const pending = await this.store.pendingNotesAsync(userId, themeId);
+    const notes = pending.filter(note => note.kind === 'PREFERENCE' || note.source === 'EXPLICIT' || note.source === 'MANUAL');
+    for (const note of pending.filter(item => !notes.includes(item))) {
+      await this.store.updateNoteAsync?.(note.id, { state: 'REVIEW_REQUIRED' });
+    }
     if (notes.length === 0) {
       return { changed: false, reason: 'NO_PENDING_NOTES', document, merged: 0 };
     }

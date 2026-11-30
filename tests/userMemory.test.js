@@ -247,8 +247,8 @@ test('distiller prefers model output and still keeps explicit remembers', async 
 
 test('consolidation rewrites the handbook, marks notes merged and stays idempotent', async () => {
   const { userMemories, admin, theme } = createHarness();
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '默认含税口径' });
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'TIME_RANGE', content: '默认看最近 30 天' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '默认含税口径' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'TIME_RANGE', content: '默认看最近 30 天' });
 
   const harness = {
     chat: async () => responsesText(JSON.stringify({
@@ -271,7 +271,7 @@ test('consolidation rewrites the handbook, marks notes merged and stays idempote
   assert.deepEqual({ changed: again.changed, reason: again.reason }, { changed: false, reason: 'NO_PENDING_NOTES' });
   assert.equal(userMemories.getDocument(result.document.id).version, 1, '无待合并笔记时不产生新版本');
 
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'TERM', content: '已被记住的术语' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'TERM', content: '已被记住的术语' });
   const noopHarness = { chat: async () => responsesText('{"changed": false}') };
   const noop = await new UserMemoryDistiller({ store: userMemories, resolveHarness: () => noopHarness })
     .consolidate({ userId: admin.id, themeId: theme.id, force: true });
@@ -281,7 +281,7 @@ test('consolidation rewrites the handbook, marks notes merged and stays idempote
 
 test('consolidation without a model appends notes verbatim instead of inventing content', async () => {
   const { userMemories, admin, theme } = createHarness();
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'TERM', content: '客户调价指渠道为调价的订单' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'TERM', content: '客户调价指渠道为调价的订单' });
   const distiller = new UserMemoryDistiller({ store: userMemories });
   const result = await distiller.consolidate({ userId: admin.id, themeId: theme.id });
   assert.equal(result.changed, true);
@@ -574,7 +574,7 @@ test('auto compaction refuses to grow, over-compress or run without a model', as
 
 test('maintain folds notes in and compresses in one automatic pass', async () => {
   const { userMemories, admin, theme } = createHarness();
-  userMemories.createNote({
+  userMemories.createNote({ source: 'MANUAL',
     userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '默认按含税口径看销售额',
   });
   const longBody = `## 口径偏好\n${'- 默认按含税口径看销售额\n'.repeat(600)}`;
@@ -606,7 +606,7 @@ test('maintain folds notes in and compresses in one automatic pass', async () =>
 
 test('auto consolidation respects the batch threshold and cooldown', async () => {
   const { userMemories, admin, theme } = createHarness();
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第一条笔记' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第一条笔记' });
   let calls = 0;
   // 模拟真实模型：把待合并笔记原样整理进正文，保证每次合并都带来变化。
   const harness = {
@@ -629,15 +629,15 @@ test('auto consolidation respects the batch threshold and cooldown', async () =>
   assert.equal(belowThreshold.reason, 'BELOW_THRESHOLD');
   assert.equal(calls, 0, '未达批量阈值不动模型');
 
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第二条笔记' });
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第三条笔记' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第二条笔记' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第三条笔记' });
   const first = await distiller.consolidate({ userId: admin.id, themeId: theme.id, auto: true });
   assert.equal(first.reason, 'CONSOLIDATED');
   assert.equal(calls, 1);
 
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第四条笔记' });
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第五条笔记' });
-  userMemories.createNote({ userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第六条笔记' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第四条笔记' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第五条笔记' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, themeId: theme.id, kind: 'CALIBER', content: '第六条笔记' });
   const cooled = await distiller.consolidate({ userId: admin.id, themeId: theme.id, auto: true });
   assert.equal(cooled.reason, 'COOLDOWN', '冷却期内不重复调用模型');
   assert.equal(calls, 1);
@@ -660,7 +660,7 @@ test('maintenance sweep walks scopes with pending notes or oversized handbooks',
     content: `## 口径偏好\n${'- 默认按含税口径看销售额\n'.repeat(600)}`,
   });
   const other = userMemories.ensureDocument(admin.id, null);
-  userMemories.createNote({ userId: admin.id, kind: 'TERM', content: '客户调价指渠道为调价的订单' });
+  userMemories.createNote({ source: 'MANUAL', userId: admin.id, kind: 'TERM', content: '客户调价指渠道为调价的订单' });
 
   const targets = userMemories.listMaintenanceTargets({ compactThreshold: 6400 });
   assert.equal(targets.length, 2, '过长的文档和有待合并笔记的作用域都要被巡检到');

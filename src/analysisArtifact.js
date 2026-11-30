@@ -1,3 +1,4 @@
+import { validateAnalysisEvidence, verifiedReportNarrative } from './analysisEvidence.js';
 import { readArtifactText, readArtifactTextAsync } from './analysisArtifactReader.js';
 // ANALYSIS_CODE 产物读取与契约校验；分析方法仍由沙箱代码实现。
 
@@ -30,7 +31,7 @@ function findAnalysisOutput(outputs) {
 
 // outputs 里没有契约产物时返回 null：表示"本轮没有可校验的分析结果"，
 // 与"有产物但校验不通过"是两回事，调用方据此区分是否要告警。
-function validateAnalysisContent(content, { requireReport = false } = {}) {
+function validateAnalysisContent(content, { requireReport = false, requireSourceEvidence = false, sourceArtifacts = [] } = {}) {
   if (!content) {
     return fail(
       'ANALYSIS-UNREADABLE',
@@ -47,8 +48,15 @@ function validateAnalysisContent(content, { requireReport = false } = {}) {
     );
   }
   const validation = validateAnalysisResult(payload, { requireReport });
+  const evidence = requireSourceEvidence ? validateAnalysisEvidence(payload, validation.normalized, sourceArtifacts) : null;
+  if (evidence) {
+    validation.issues.push(...evidence.issues);
+    validation.valid = validation.valid && evidence.valid;
+    if (validation.valid) verifiedReportNarrative(validation.normalized, evidence);
+  }
   return {
     file: ANALYSIS_RESULT_FILE,
+    evidence,
     valid: validation.valid,
     issues: validation.issues,
     claims: validation.claims,
@@ -59,20 +67,20 @@ function validateAnalysisContent(content, { requireReport = false } = {}) {
 }
 
 export function validateAnalysisOutputs({ workspace, outputs, userId = undefined,
-  requireReport = false }) {
+  requireReport = false, requireSourceEvidence = false, sourceArtifacts = [] }) {
   const target = findAnalysisOutput(outputs);
   return target
-    ? validateAnalysisContent(readArtifactText(workspace, target.artifactId, userId), { requireReport })
+    ? validateAnalysisContent(readArtifactText(workspace, target.artifactId, userId), { requireReport, requireSourceEvidence, sourceArtifacts })
     : null;
 }
 
 export async function validateAnalysisOutputsAsync({ workspace, outputs, userId = undefined,
-  requireReport = false }) {
+  requireReport = false, requireSourceEvidence = false, sourceArtifacts = [] }) {
   const target = findAnalysisOutput(outputs);
   return target
     ? validateAnalysisContent(
       await readArtifactTextAsync(workspace, target.artifactId, userId),
-      { requireReport },
+      { requireReport, requireSourceEvidence, sourceArtifacts },
     )
     : null;
 }

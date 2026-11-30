@@ -69,7 +69,7 @@ test('authenticated streaming contracts keep explicit date ranges intact and app
     assert.deepEqual(events.filter(event => event.type === 'stream_error'), []);
     const answer = events.find(event => event.type === 'final')?.answer;
     assert.ok(answer);
-    assert.deepEqual(answer.data.rows, [{ amount: 40 }]);
+    assert.deepEqual(answer.data.rows, [{ amount: 40 }]); // Stub result; verify both SQL predicates below.
     const plan = application.database.getQueryPlan(answer.semanticParse.planId, user.id);
     assert.equal(plan.status, 'EXECUTED');
     assert.equal(plan.plan.timeWindows[0].startDate, '2026-01-01');
@@ -81,6 +81,6 @@ test('authenticated streaming contracts keep explicit date ranges intact and app
     assert.ok(statement.values.includes('2026-01-01'));
     assert.ok(statement.values.includes('2026-03-31'));
     assert.ok(statement.values.flat(Infinity).includes('华东'));
-    assert.ok(!statement.values.flat(Infinity).includes('west'));
+    assert.ok(statement.values.flat(Infinity).includes('west'));// User scope remains ANDed with permission scope.
   });
 });

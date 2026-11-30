@@ -15,6 +15,7 @@ export function createAgentWorkspaceToolHandlers({
   validateAnalysisOutputsAsync,
   onAnalysisValidated = null,
   requireAnalysisReport = false,
+  getEvidenceArtifactIds = () => [],
 }) {
   return {
     async listWorkspaceArtifacts() {
@@ -75,6 +76,16 @@ export function createAgentWorkspaceToolHandlers({
       if (String(args.language ?? 'python').toLowerCase() !== 'python') {
         throw new Error('only Python analysis code is currently supported');
       }
+      const allowed = new Set(getEvidenceArtifactIds().map(String));
+      const sourceArtifacts = [];
+      for (const artifactId of args.inputArtifactIds ?? []) {
+        const artifact = await (workspaceService.getArtifactAsync
+          ? workspaceService.getArtifactAsync({ artifactId, userId: user.id })
+          : workspaceService.getArtifact({ artifactId, userId: user.id }));
+        if (Number(artifact.sessionId) !== Number(session.id)) throw new Error('不能使用其他会话的分析证据');
+        if (requireAnalysisReport && !allowed.has(String(artifactId))) throw new Error('正式报告只能引用本轮已执行查询的证据快照');
+        sourceArtifacts.push(artifact);
+      }
       const result = await codeExecution.run({
         userId: user.id,
         workspaceId: workspace.id,
@@ -82,6 +93,7 @@ export function createAgentWorkspaceToolHandlers({
         code: args.code,
         inputArtifactIds: args.inputArtifactIds ?? [],
         outputFiles: args.outputFiles ?? [],
+        stageForValidation: requireAnalysisReport,
         timeoutSeconds: args.timeoutSeconds,
         purpose: args.purpose ?? '',
         artifactPrefix: buildArtifactTitle(resolvedQuestion, {
@@ -89,17 +101,43 @@ export function createAgentWorkspaceToolHandlers({
         }),
       });
       if (result.codeArtifactId) generatedWorkspaceArtifactIds.push(result.codeArtifactId);
+      const validationWorkspace = { getArtifactAsync: input => workspaceService.getArtifactAsync
+        ? workspaceService.getArtifactAsync({ ...input, allowPending: true })
+        : workspaceService.getArtifact({ ...input, allowPending: true }) };
+      const analysis = await validateAnalysisOutputsAsync({
+        workspace: validationWorkspace,
+        outputs: result.outputs,
+        userId: user.id,
+        requireReport: requireAnalysisReport,
+        requireSourceEvidence: requireAnalysisReport,
+        sourceArtifacts,
+      });
+      if (requireAnalysisReport && (!result.success || !analysis?.valid)) {
+        await workspaceService.quarantineArtifactsAsync?.(result.outputs.map(item => item.artifactId), user.id);
+        throw Object.assign(new Error(analysis?.issues?.map(item => item.message).join('；') || '报告缺少可验证的分析产物'), { code: 'REPORT_EVIDENCE_INVALID' });
+      }
+      if (requireAnalysisReport && analysis?.valid) {
+        // Keep raw generated files private; publish only canonical verified output.
+        await workspaceService.quarantineArtifactsAsync?.(result.outputs.map(item => item.artifactId), user.id);
+        const published = [];
+        for (const [format, content] of [['json', JSON.stringify({ ...analysis.normalized, evidence: analysis.evidence }, null, 2)],
+          ['md', analysis.report]]) {
+          const input = { workspaceId: workspace.id, sessionId: session.id, userId: user.id,
+            title: format === 'json' ? 'analysis.json' : '分析报告.md', format, content,
+            mimeType: format === 'json' ? 'application/json' : 'text/markdown',
+            inputArtifactIds: args.inputArtifactIds, runId: result.runId,
+            source: { type: 'VERIFIED_ANALYSIS', evidence: analysis.evidence } };
+          const artifact = workspaceService.createFileArtifactAsync
+            ? await workspaceService.createFileArtifactAsync(input) : workspaceService.createFileArtifact(input);
+          published.push({ artifactId: artifact.id, fileName: input.title, format });
+        }
+        result.outputs = published;
+      }
       for (const output of result.outputs) {
         generatedCodeArtifacts.push(output);
         generatedWorkspaceArtifactIds.push(output.artifactId);
         emit({ type: 'workspace_updated', workspaceId: workspace.id, artifactId: output.artifactId });
       }
-      const analysis = await validateAnalysisOutputsAsync({
-        workspace: workspaceService,
-        outputs: result.outputs,
-        userId: user.id,
-        requireReport: requireAnalysisReport,
-      });
       if (analysis?.valid) {
         onAnalysisValidated?.(analysis);
       }
