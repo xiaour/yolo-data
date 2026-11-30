@@ -132,6 +132,12 @@ Queries, recovery, and reflection for an existing session share a session lock. 
 - **Observability:** record dynamic workflow stages, tool calls, model calls, tokens, query plans, errors, feedback, and knowledge gaps.
 - **Recovery:** apply bounded retry and strategy replanning to recoverable failures while stopping immediately for cancellation or permission errors.
 
+## Online Demo
+
+- URL: [http://49.232.39.8/](http://49.232.39.8/)
+- Account: `admin`
+- Password: `yolo123456`
+
 ## Screenshots
 
 ![Start a query](docs/screenshots/query_index.png)

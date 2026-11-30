@@ -6,11 +6,8 @@ import {
   normalizeProfileSelection,
   profileDataset as buildDatasetProfile,
 } from './datasetProfiler.js';
-import {
-  appendPredicateFilter,
-  metricOutputField,
-  normalizeDatasetFilters,
-} from './scopedMetrics.js';
+import { normalizeDatasetFilters } from './scopedMetrics.js';
+import { buildDatasetQuery } from './datasetQueryCompiler.js';
 
 const FILTER_OPERATORS = new Set([
   'IN',
@@ -26,7 +23,6 @@ const FILTER_OPERATORS = new Set([
   'IS_NULL',
   'IS_NOT_NULL',
 ]);
-const TIME_GRAINS = new Set(['DAY', 'WEEK', 'MONTH', 'QUARTER', 'YEAR']);
 
 export function resolveDataSourceRuntimeConfig(source, env = process.env) {
   const sourceCode = String(source?.code ?? '').trim().toLowerCase();
@@ -607,7 +603,7 @@ export class BusinessDatasetService {
       throw new Error('dataset not found');
     }
     const fields = this.database.listDatasetFields(dataset.id, { enabledOnly: true });
-    return this.buildQueryFromMetadata(dataset, fields, request, { probeLimit });
+    return buildDatasetQuery(dataset, fields, request, { probeLimit });
   }
 
   async buildQueryAsync(datasetId, request, { probeLimit = false } = {}) {
