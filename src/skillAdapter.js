@@ -2,92 +2,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CORE_SKILL_DEFINITIONS } from './coreSkills.js';
+import { parseFrontmatter, slugify } from './skillFrontmatter.js';
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', '__pycache__', '.git']);
 
-function parseScalar(value) {
-  const text = String(value ?? '').trim();
-  if (!text) {
-    return '';
-  }
-  if (
-    (text.startsWith('"') && text.endsWith('"'))
-    || (text.startsWith("'") && text.endsWith("'"))
-  ) {
-    return text.slice(1, -1);
-  }
-  if (text.startsWith('[') && text.endsWith(']')) {
-    return text.slice(1, -1)
-      .split(',')
-      .map((item) => parseScalar(item))
-      .filter(Boolean);
-  }
-  return text;
-}
-
-function parseFrontmatter(source) {
-  const match = String(source ?? '').match(
-    /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/,
-  );
-  if (!match) {
-    return { metadata: {}, body: String(source ?? '') };
-  }
-  const metadata = {};
-  let currentKey = null;
-  let currentBlock = [];
-  let blockStyle = '';
-
-  const flush = () => {
-    if (!currentKey) {
-      return;
-    }
-    const lines = currentBlock.map((line) => line.trim()).filter(Boolean);
-    metadata[currentKey] = blockStyle === '|'
-      ? lines.join('\n')
-      : lines.join(' ');
-    currentKey = null;
-    currentBlock = [];
-    blockStyle = '';
-  };
-
-  for (const rawLine of match[1].split(/\r?\n/)) {
-    const line = rawLine.trimEnd();
-    if (!line.trim()) {
-      continue;
-    }
-    const topLevel = line.match(/^([A-Za-z0-9_.-]+):(?:\s*(.*))?$/);
-    if (topLevel) {
-      flush();
-      const [, key, value = ''] = topLevel;
-      if (value === '>' || value === '|') {
-        currentKey = key;
-        blockStyle = value;
-      } else if (value === '') {
-        metadata[key] = {};
-      } else {
-        metadata[key] = parseScalar(value);
-      }
-      continue;
-    }
-    if (currentKey) {
-      currentBlock.push(rawLine.replace(/^\s+/, ''));
-    }
-  }
-  flush();
-  return {
-    metadata,
-    body: String(source ?? '').slice(match[0].length),
-  };
-}
-
-function slugify(value) {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    || 'unnamed-skill';
-}
 
 function inferPhaseTags(skill) {
   const primaryDescription = String(skill.description ?? '')
@@ -226,8 +144,12 @@ export function parseSkillDocument(source, sourcePath = '') {
     version: String(metadata.version ?? metadata['short-description'] ?? '').trim(),
     metadata,
   };
+  // Phase tags must be plain strings; whatever shape the frontmatter parser
+  // produced, non-string entries must not leak into storage or UI joins.
   const explicitPhases = Array.isArray(metadata.phases)
     ? metadata.phases
+      .map((item) => String(item ?? '').trim().toUpperCase())
+      .filter(Boolean)
     : String(metadata.phases ?? '')
       .split(/[,，\s]+/)
       .map((item) => item.trim().toUpperCase())
