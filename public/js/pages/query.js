@@ -788,7 +788,7 @@ function renderAssistantContent(message) {
   const result = message.result ?? {};
   const columns = result.data?.columns ?? [];
   const rows = result.data?.rows ?? [];
-  const chart = result.chart ?? { type: 'table' };
+  const chart = result.analysisReport ? { type: 'table' } : result.chart ?? { type: 'table' };
   const numericColumns = columns.filter((column) => (
     String(column.showType).toUpperCase() === 'NUMBER'
     || String(column.role ?? '').toUpperCase() === 'METRIC'
@@ -830,7 +830,7 @@ function renderAssistantContent(message) {
     ` : ''}
     ${rows.length > 0 ? `
       <details class="chat-data-details">
-        <summary>查看查询明细 · ${rows.length} 行</summary>
+        <summary>${result.analysisReport ? '查看最后一次取证明细' : '查看查询明细'} · ${rows.length} 行</summary>
         ${renderDataTable(columns, rows, {
           timeGrain: result.semanticParse?.timeGrain ?? result.timeGrain,
         })}
@@ -1474,7 +1474,7 @@ function mountChatCharts() {
   }
   for (const message of state.chatMessages.filter((item) => item.role === 'assistant')) {
     const result = message.result ?? {};
-    if (!result.chart || result.chart.type === 'table' || result.chart.type === 'kpi') {
+    if (result.analysisReport || !result.chart || result.chart.type === 'table' || result.chart.type === 'kpi') {
       continue;
     }
     const element = document.getElementById(`chat-chart-${message.id}`);

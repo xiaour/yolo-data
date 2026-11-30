@@ -210,8 +210,8 @@ test('reflectOnAnswer: malformed judge retains numeric failure without triggerin
   assert.equal(r.judgeUsed, true);
   assert.equal(r.passed, false);
   assert.equal(r.checks.find((c) => c.name === 'numeric_consistency').pass, false);
-  assert.equal(r.needsReplan, false);
-  assert.equal(r.hint, null);
+  assert.equal(r.needsReplan, true);
+  assert.ok(r.hint);
 });
 
 test('reflectOnAnswer: malformed judge retains refusal-with-data replanning', async () => {
@@ -248,8 +248,8 @@ test('reflectOnAnswer: numeric mismatch is recorded (failed) but does not auto-r
     judge: null,
   });
   assert.equal(r.passed, false);
-  assert.equal(r.needsReplan, false);
-  assert.equal(r.hint, null);
+  assert.equal(r.needsReplan, true);
+  assert.ok(r.hint);
   const numeric = r.checks.find((c) => c.name === 'numeric_consistency');
   assert.equal(numeric.pass, false);
 });

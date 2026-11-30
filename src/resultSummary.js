@@ -210,11 +210,12 @@ function metricTotals(columns, rows, contract, metricDefinitions = [], lexicon =
     const definition = definitions.get(key) ?? {};
     const label = columnLabel(column) || definition.label || key;
     const aggregation = String(
-      definition.aggregation ?? definition.aggregator ?? '',
+      definition.aggregation ?? definition.aggregator ?? column.aggregation ?? column.aggregator ?? '',
     ).toUpperCase();
     const rate = ratePattern?.test(label) ?? false;
     const render = (values) => {
-      const numeric = values.map(Number).filter(Number.isFinite);
+      if (values.length > 1 && (rate || column.additive === false || ['AVG', 'MIN', 'MAX', 'COUNT_DISTINCT'].includes(aggregation))) return null;
+      const numeric = values.filter(value => value !== null && value !== undefined && value !== '').map(Number).filter(Number.isFinite);
       if (numeric.length === 0) {
         return null;
       }

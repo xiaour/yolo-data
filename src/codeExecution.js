@@ -348,6 +348,8 @@ export class CodeExecutionService {
     );
     const manifestEntry = {
       artifactId: artifact.id,
+      dataHash: artifact.metadata?.dataHash ?? null,
+      semanticBinding: artifact.metadata?.semanticBinding ?? null,
       title: artifact.title,
       type: artifact.artifactType,
       files: [],
@@ -402,6 +404,7 @@ export class CodeExecutionService {
     artifactPrefix = '',
     runId,
     inputArtifactIds = [],
+    stageForValidation = false,
   }) {
     const outputDir = path.join(runRoot, 'output');
     const files = listFiles(outputDir);
@@ -448,6 +451,7 @@ export class CodeExecutionService {
         runId,
         inputArtifactIds,
         size: stat.size,
+        publicationState: stageForValidation ? 'PENDING' : 'PUBLISHED',
       };
       const artifact = this.workspace.createFileArtifactAsync
         ? await this.workspace.createFileArtifactAsync(artifactInput)
@@ -476,6 +480,7 @@ export class CodeExecutionService {
     timeoutSeconds = 60,
     purpose = '',
     artifactPrefix = '',
+    stageForValidation = false,
   }) {
     if (!this.workspace) {
       throw new Error('workspace service is not configured');
@@ -541,6 +546,7 @@ export class CodeExecutionService {
         artifactPrefix,
         runId,
         inputArtifactIds: inputs.map((item) => item.artifactId),
+        stageForValidation,
       }) : [];
     const codeArtifactInput = {
       workspaceId,

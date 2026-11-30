@@ -49,12 +49,13 @@ test('theme scope intersects theme indicators with explicit user grants', () => 
   assert.equal(scope.rowPolicies[0].dimension, 'region');
 });
 
-test('forced row policies override agent requested filters', () => {
+test('forced row policies intersect agent requested filters', () => {
   const filters = enforceRowPolicies(
     [{ bizName: 'region', operator: 'IN', value: ['华南'] }],
     [{ dimension: 'region', operator: 'IN', values: ['华东'] }],
   );
-  assert.deepEqual(filters, [{ bizName: 'region', operator: 'IN', value: ['华东'] }]);
+  assert.deepEqual(filters, [{ bizName: 'region', operator: 'IN', value: ['华南'] },
+    { bizName: 'region', operator: 'IN', value: ['华东'] }]);
 });
 
 test('row policies fail closed when no value can be resolved', () => {

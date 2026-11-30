@@ -758,8 +758,17 @@ export class BusinessDatasetService {
         whereValues.push(dateRange.startDate);
       }
       if (dateRange.endDate) {
-        whereParts.push(`${column} <= ?`);
-        whereValues.push(dateRange.endDate);
+        const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(dateRange.endDate));
+        const timestamp = /datetime|timestamp/i.test(String(dateField.dataType ?? ''));
+        if (dateOnly && timestamp) {
+          const nextDay = new Date(dateRange.endDate + 'T00:00:00Z');
+          nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+          whereParts.push(column + ' < ?');
+          whereValues.push(nextDay.toISOString().slice(0, 10));
+        } else {
+          whereParts.push(column + ' <= ?');
+          whereValues.push(dateRange.endDate);
+        }
       }
     }
     const groupBy = dimensions.length > 0 && metrics.length > 0
@@ -920,6 +929,8 @@ export class BusinessDatasetService {
             name: definition?.displayName ?? field.name,
             bizName: field.name,
             sourceField: definition?.fieldName ?? field.name,
+            aggregation: compiled.metrics.find(item => item.outputField === field.name)?.aggregator ?? definition?.aggregator,
+            additive: definition?.additive ?? ['SUM', 'COUNT'].includes(compiled.metrics.find(item => item.outputField === field.name)?.aggregator),
             sourceLabel: definition?.displayName ?? field.name,
             showType: numeric && !groupedTimeDimension ? 'NUMBER' : 'CATEGORY',
             type: groupedTimeDimension

@@ -67,27 +67,32 @@ export class WorkspaceService {
     if (!workspace) {
       throw new Error('workspace not found');
     }
-    return this.database.listWorkspaceArtifacts(workspace.id, userId);
+    return this.database.listWorkspaceArtifacts(workspace.id, userId).filter(item => item.metadata?.publicationState !== 'PENDING');
   }
 
   async listArtifactsAsync({ workspaceId, userId }) {
     const workspace = await callPlatformDatabase(this.database, 'getWorkspaceAsync', 'getWorkspace', workspaceId, userId);
     if (!workspace) throw new Error('workspace not found');
-    return callPlatformDatabase(this.database, 'listWorkspaceArtifactsAsync', 'listWorkspaceArtifacts', workspace.id, userId);
+    return (await callPlatformDatabase(this.database, 'listWorkspaceArtifactsAsync', 'listWorkspaceArtifacts', workspace.id, userId)).filter(item => item.metadata?.publicationState !== 'PENDING');
   }
 
-  getArtifact({ artifactId, userId }) {
+  getArtifact({ artifactId, userId, allowPending = false }) {
     const artifact = this.database.getWorkspaceArtifact(artifactId, userId);
-    if (!artifact) {
+    if (!artifact || Number(artifact.status) === 0 || (!allowPending && artifact.metadata?.publicationState === 'PENDING')) {
       throw new Error('workspace artifact not found');
     }
     return artifact;
   }
 
-  async getArtifactAsync({ artifactId, userId }) {
+  async getArtifactAsync({ artifactId, userId, allowPending = false }) {
     const artifact = await callPlatformDatabase(this.database, 'getWorkspaceArtifactAsync', 'getWorkspaceArtifact', artifactId, userId);
-    if (!artifact) throw new Error('workspace artifact not found');
+    if (!artifact || Number(artifact.status) === 0 || (!allowPending && artifact.metadata?.publicationState === 'PENDING')) throw new Error('workspace artifact not found');
     return artifact;
+  }
+
+  async quarantineArtifactsAsync(artifactIds, userId) {
+    for (const id of artifactIds) await this.database.execute(
+      'UPDATE workspace_artifacts SET status = 0 WHERE id = ? AND user_id = ?', [String(id), Number(userId)]);
   }
 
   async createResultArtifactAsync(params) {
@@ -98,7 +103,7 @@ export class WorkspaceService {
   createResultArtifactPayload({ workspaceId, userId, sessionId, messageId, conversationId, answer, artifactType = 'QUERY_RESULT', inputArtifactIds = [], runId = null, source = null }) {
     const fallbackSubject = answer.indicator?.name ?? answer.dataset?.name ?? answer.chart?.title ?? '问数结果';
     const subject = buildArtifactTitle(answer.resolvedQuestion ?? answer.question, { fallback: fallbackSubject });
-    const metadata = { question: answer.question, resolvedQuestion: answer.resolvedQuestion ?? answer.question, rowCount: answer.data?.rows?.length ?? 0, columnCount: answer.data?.columns?.length ?? 0, chartType: answer.chart?.type ?? 'table', queryFingerprint: answer.queryFingerprint ?? null, dataHash: answer.dataHash ?? null, timeGrain: answer.semanticParse?.timeGrain ?? null, columns: answer.data?.columns ?? [], source, inputArtifactIds, parentArtifactIds: inputArtifactIds, runId, lineageQuestion: answer.resolvedQuestion ?? answer.question ?? '', capabilities: buildArtifactCapabilities({ sourceType: source?.type, source, data: answer.data, semanticParse: answer.semanticParse, queryFingerprint: answer.queryFingerprint, dataHash: answer.dataHash }) };
+    const metadata = { semanticBinding: answer.semanticParse?.queryContract?.semanticBinding ?? answer.semanticParse?.semanticBinding ?? null, question: answer.question, resolvedQuestion: answer.resolvedQuestion ?? answer.question, rowCount: answer.data?.rows?.length ?? 0, columnCount: answer.data?.columns?.length ?? 0, chartType: answer.chart?.type ?? 'table', queryFingerprint: answer.queryFingerprint ?? null, dataHash: answer.dataHash ?? null, timeGrain: answer.semanticParse?.timeGrain ?? null, columns: answer.data?.columns ?? [], source, inputArtifactIds, parentArtifactIds: inputArtifactIds, runId, lineageQuestion: answer.resolvedQuestion ?? answer.question ?? '', capabilities: buildArtifactCapabilities({ sourceType: source?.type, source, data: answer.data, semanticParse: answer.semanticParse, queryFingerprint: answer.queryFingerprint, dataHash: answer.dataHash }) };
     return { workspaceId, userId, sessionId, messageId, conversationId, artifactType, title: subject, metadata, payload: { data: answer.data ?? { columns: [], rows: [] }, chart: answer.chart ?? null, semanticParse: answer.semanticParse ?? null, runtime: answer.runtime ?? null, question: answer.question, resolvedQuestion: answer.resolvedQuestion ?? answer.question } };
   }
 
@@ -123,6 +128,7 @@ export class WorkspaceService {
       { fallback: fallbackSubject },
     );
     const metadata = {
+      semanticBinding: answer.semanticParse?.queryContract?.semanticBinding ?? answer.semanticParse?.semanticBinding ?? null,
       question: answer.question,
       resolvedQuestion: answer.resolvedQuestion ?? answer.question,
       rowCount: answer.data?.rows?.length ?? 0,
@@ -209,6 +215,7 @@ export class WorkspaceService {
     inputArtifactIds = [],
     size = 0,
     source = null,
+    publicationState = 'PUBLISHED',
   }) {
     return this.database.createWorkspaceArtifact({
       workspaceId,
@@ -218,6 +225,7 @@ export class WorkspaceService {
       artifactType: 'FILE',
       title,
       metadata: {
+        publicationState,
         format,
         mimeType,
         size,
@@ -237,8 +245,8 @@ export class WorkspaceService {
   }
 
   async createFileArtifactAsync(input) {
-    const { workspaceId, userId, sessionId, messageId = null, title, content, encoding = 'utf8', format, mimeType, purpose = '', runId = null, inputArtifactIds = [], size = 0, source = null } = input;
-    return callPlatformDatabase(this.database, 'createWorkspaceArtifactAsync', 'createWorkspaceArtifact', { workspaceId, userId, sessionId, messageId, artifactType: 'FILE', title, metadata: { format, mimeType, size, purpose, source, runId, inputArtifactIds, parentArtifactIds: inputArtifactIds }, payload: { encoding, content, format, mimeType } });
+    const { workspaceId, userId, sessionId, messageId = null, title, content, encoding = 'utf8', format, mimeType, purpose = '', runId = null, inputArtifactIds = [], size = 0, source = null, publicationState = 'PUBLISHED' } = input;
+    return callPlatformDatabase(this.database, 'createWorkspaceArtifactAsync', 'createWorkspaceArtifact', { workspaceId, userId, sessionId, messageId, artifactType: 'FILE', title, metadata: { publicationState, format, mimeType, size, purpose, source, runId, inputArtifactIds, parentArtifactIds: inputArtifactIds }, payload: { encoding, content, format, mimeType } });
   }
 
   // 通用表格产物写入：用于本地上传解析等非查询来源的表格数据。

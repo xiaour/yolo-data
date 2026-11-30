@@ -228,6 +228,7 @@ export function buildQueryContract({
   internalMetrics = [],
   analysisPipeline = null,
   limitPolicy = null,
+  semanticBinding = null,
 } = {}) {
   const normalizedTimeGrain = String(timeGrain ?? '').toUpperCase();
   const normalizedAnalysisMode = String(analysisMode ?? '').toUpperCase();
@@ -243,6 +244,8 @@ export function buildQueryContract({
   return {
     version: 1,
     compilerVersion: CONTRACT_COMPILER_VERSION,
+    semanticBinding: semanticBinding ? Object.fromEntries(Object.entries(semanticBinding)
+      .filter(([key]) => key !== 'capturedAt')) : null,
     indicatorId: String(indicatorId ?? ''),
     metrics: uniqueSortedStrings(contractMetrics), metricSpecs: normalizedMetricSpecs,
     internalMetrics: uniqueSortedStrings([...(internalMetrics ?? []), ...normalizedMetricSpecs.filter((metric) => metric.internal).map((metric) => metric.outputField)]),
@@ -332,7 +335,7 @@ export function stabilizeQueryResult({
   question,
 }) {
   const stableColumns = normalizeColumns(columns, contract);
-  const stableRows = contract?.postProcessing?.pivot || contract?.analysisPipeline
+  let stableRows = contract?.postProcessing?.pivot || contract?.analysisPipeline
     ? [...(rows ?? [])]
     : sortRows({
       columns: stableColumns,
@@ -340,6 +343,16 @@ export function stabilizeQueryResult({
       contract,
       question,
     });
+  if (contract?.limitPolicy?.finalLimit) {
+    const partitions = stableColumns.filter(column => column.role === 'TIME' || columnKey(column) === '__period').map(columnKey);
+    const counts = new Map();
+    stableRows = stableRows.filter(row => {
+      const key = JSON.stringify(partitions.map(field => row[field]));
+      const count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      return count <= contract.limitPolicy.finalLimit;
+    });
+  }
   return {
     columns: stableColumns,
     rows: stableRows,

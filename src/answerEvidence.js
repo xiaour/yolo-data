@@ -1,3 +1,5 @@
+import { getPlatformLexicon, lexiconPattern } from './businessLexicon.js';
+
 const DATA_ANALYSIS_MODES = new Set(['METRIC_QUERY', 'TREND', 'ATTRIBUTION']);
 
 const ARTIFACT_OPERATION_REASONS = new Set([
@@ -27,7 +29,8 @@ export function looksLikeDataClaim(message) {
   return DATA_UNIT_PATTERN.test(text)
     || NUMERIC_TOKEN_PATTERN.test(text)
     || MARKDOWN_TABLE_PATTERN.test(text)
-    || DATA_CONCLUSION_PATTERN.test(text);
+    || DATA_CONCLUSION_PATTERN.test(text)
+    || (lexiconPattern([...getPlatformLexicon().metricTerms, ...getPlatformLexicon().rateTerms])?.test(text) && /\d/.test(text));
 }
 
 export function buildAnswerEvidence({

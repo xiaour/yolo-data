@@ -71,8 +71,8 @@ test('valid negative judgments count as completed and still fail mismatching fix
   }) });
   assert.equal(report.totals.judgeCompleted, 2);
   assert.equal(report.totals.judgePending, 0);
-  assert.equal(report.totals.passed, 0);
-  assert.equal(report.totals.failed, 2);
+  assert.equal(report.totals.passed, 1); // The fabricated-number fixture correctly fails and replans.
+  assert.equal(report.totals.failed, 1);
   assert.ok(report.results.every((r) => r.reflection.needsReplan));
 });
 

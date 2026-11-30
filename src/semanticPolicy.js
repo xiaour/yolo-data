@@ -183,6 +183,7 @@ export function normalizeSemanticPolicy(value) {
     policies: {
       ambiguity: String(source.policies?.ambiguity ?? 'CLARIFY').toUpperCase(),
       allowFuzzyMapping: source.policies?.allowFuzzyMapping === true,
+      requireGovernedMetrics: source.policies?.requireGovernedMetrics === true,
     },
     plugins: Array.isArray(source.plugins) ? source.plugins : [],
     lexicon: normalizeLexicon(source.lexicon),

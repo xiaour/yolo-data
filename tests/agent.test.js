@@ -468,7 +468,7 @@ test('obsolete remote enablement cannot turn the local catalog into a query sour
   assert.equal((await application.currentHealth()).source.mode, 'local');
 });
 
-test('agent reuses identical snapshots but preserves distinct query results', async () => {
+test('agent reuses identical snapshots and rejects unregistered aggregation changes', async () => {
   const application = await createAgentApplication(testConfig());
   await application.init();
   const user = application.database.getUserByUsername('east_manager');
@@ -523,6 +523,11 @@ test('agent reuses identical snapshots but preserves distinct query results', as
             ],
             dimensionFields: [{ field: 'date', sourceText: '日期' }], limit: 200,
           });
+          if (aggregator === 'AVG') {
+            assert.equal(contract.valid, false);
+            assert.ok(contract.issues.some(issue => issue.code === 'METRIC_AGGREGATION_CONFLICT'));
+            return null;
+          }
           assert.equal(contract.valid, true, JSON.stringify(contract.issues));
           return { contractId: contract.contractId };
         };
@@ -530,8 +535,8 @@ test('agent reuses identical snapshots but preserves distinct query results', as
         firstResult = await executeTool('execute_query_contract', request);
         const retry = await executeTool('execute_query_contract', request);
         assert.equal(retry.queryFingerprint, firstResult.queryFingerprint);
-        secondResult = await executeTool('execute_query_contract', await compile('AVG'));
-        assert.notEqual(secondResult.queryFingerprint, firstResult.queryFingerprint);
+        assert.equal(await compile('AVG'), null);
+        secondResult = firstResult;
         return {
           content: '模型自由生成的、可能不稳定的回答',
           trace: [],
@@ -546,7 +551,7 @@ test('agent reuses identical snapshots but preserves distinct query results', as
     question: '日期 销售额 订单量',
   });
 
-  assert.equal(queryCount, 2);
+  assert.equal(queryCount, 1);
   assert.equal(answer.deterministic, true);
   assert.match(answer.message, /销售额（万元）合计|订单量（万元）合计/);
   assert.equal(answer.dataHash, secondResult.dataHash);
@@ -555,9 +560,9 @@ test('agent reuses identical snapshots but preserves distinct query results', as
   assert.ok(answer.processSteps.some(
     (step) => step.name === 'compile_presentation_contract',
   ));
-  assert.equal(answer.executionResults.length, 2);
+  assert.equal(answer.executionResults.length, 1);
   assert.equal(answer.executionResults[0].dataHash, firstResult.dataHash);
-  assert.equal(answer.executionResults[1].dataHash, secondResult.dataHash);
+  assert.equal(answer.executionResults[0].dataHash, secondResult.dataHash);
   assert.ok(answer.processSteps.some((step) => step.type === 'reuse'));
   assert.ok(answer.executionResults.every((item) => item.artifactId));
 });
@@ -646,14 +651,16 @@ test('analysis report continues after query lock and the validated report wins f
 
   application.codeExecution.run = async ({ workspaceId, sessionId, inputArtifactIds }) => {
     analysisInputArtifactIds = inputArtifactIds;
+    const input = application.workspace.getArtifact({ artifactId: inputArtifactIds[0], userId: user.id });
+    const amount = input.payload.data.rows.reduce((total, row) => total + Number(row.sales_amount), 0);
+    const source = { op: 'SOURCE', artifactId: input.id, dataHash: input.metadata.dataHash, field: 'sales_amount', aggregation: 'SUM' };
     const content = JSON.stringify({
       version: 2,
       kind: 'DIAGNOSTIC_REPORT',
       metric: { label: '销售额', unit: '元', isRate: false },
-      totals: { base: 0, current: 0, delta: 0 },
-      rows: [
-        { key: '华东', label: '华东', current: 721, delta: 0, contribution: 0 },
-      ],
+      totals: { current: amount },
+      rows: [{ key: '华东', label: '华东', current: amount }],
+      bindings: [{ target: 'totals.current', expression: source }, { target: 'rows.0.current', expression: source }],
       claims: [],
       executiveSummary: '华东是当前结果中可优先核查的区域。',
       findings: [{
@@ -727,7 +734,8 @@ test('analysis report continues after query lock and the validated report wins f
   assert.deepEqual(analysisInputArtifactIds, [queryResult.workspaceArtifactId]);
   assert.equal(answer.analysisRequest.taskKind, 'ANALYSIS');
   assert.ok(answer.analysisReport);
-  assert.match(answer.message, /华东是当前结果中可优先核查的区域/);
+  assert.match(answer.message, /已核验的数据观察/);
+  assert.doesNotMatch(answer.message, /华东是当前结果中可优先核查的区域/);
   assert.match(answer.message, /补充历史期后验证区域机会/);
   assert.doesNotMatch(answer.message, /模型自由文本/);
   assert.equal(

@@ -14,6 +14,7 @@ const DERIVED_TYPES = new Set([
 const OUTPUT_FORMATS = new Set(['NUMBER', 'PERCENT', 'CURRENCY', 'QUANTITY']);
 
 function numericValue(value) {
+  if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -312,15 +313,20 @@ export function applyDerivedMetrics({
       derived: true,
       derivedType: definition.type,
     }));
+  const partitionColumns = (columns ?? []).filter(column => column.role === 'TIME'
+    || (column.bizName ?? column.name) === '__period').map(column => column.bizName ?? column.name);
+  const partitionKey = row => JSON.stringify(partitionColumns.map(key => row[key]));
   const shareTotals = new Map(
     definitions
       .filter((definition) => definition.type === 'SHARE_OF_TOTAL')
       .map((definition) => [
         definition.outputField,
-        (rows ?? []).reduce((total, row) => {
+        (rows ?? []).reduce((totals, row) => {
           const value = numericValue(row?.[definition.left.field]);
-          return value === null ? total : total + value;
-        }, 0),
+          const key = partitionKey(row);
+          if (value !== null) totals.set(key, (totals.get(key) ?? 0) + value);
+          return totals;
+        }, new Map()),
       ]),
   );
   const derivedRows = (rows ?? []).map((row) => {
@@ -329,8 +335,8 @@ export function applyDerivedMetrics({
       const value = definition.type === 'SHARE_OF_TOTAL'
         ? (() => {
           const numerator = numericValue(next?.[definition.left.field]);
-          const denominator = shareTotals.get(definition.outputField);
-          return numerator !== null && denominator !== 0
+          const denominator = shareTotals.get(definition.outputField).get(partitionKey(next));
+          return numerator !== null && Number.isFinite(denominator) && denominator !== 0
             ? numerator / denominator
             : null;
         })()

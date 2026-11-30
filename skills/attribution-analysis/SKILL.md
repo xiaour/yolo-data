@@ -5,7 +5,7 @@ code: attribution-analysis
 phases:
   - PRE_PLAN
   - POST_EXECUTE
-version: 1.0
+version: 2.0
 ---
 
 # 归因与变化分析（代码驱动）
@@ -19,7 +19,7 @@ version: 1.0
 
 1. 把本次查询的锁定结果物化成 `input/artifact_N.csv` 与 `.json`，并用 `input/manifest.json` 描述；
 2. 校验你写到 `output/analysis.json` 的产物是否满足**分析结果契约**；
-3. 对你**自报的断言（claims）**逐条复算——声称成立的等式必须真的成立。
+3. 根据 **bindings 和本轮查询快照**独立复算所有报告数值，同时校验 claims 的数学关系；自报断言和引用行名不能代替来源对账。
 
 因此：不要指望平台替你算，也不要在回答里凭感觉写"主要原因是 X"。
 所有结论必须来自代码算出来的数，并且能被平台的复算验证。
@@ -33,7 +33,7 @@ version: 1.0
    比率、均值、去重计数**不可加**——对它们做加法分解是错的，应当改用加权或结构分解。
 3. **维度是否来自已确认口径**：拆解维度必须是主题语义包或字段说明里登记过的字段，不得凭空造维度。
 4. **快照是否够用**：现有结果快照里是否已有分解所需的字段与粒度；
-   缺字段时应报告能力缺口并说明需要补充什么，不得捏造数据。
+   缺字段时通过 compile_query_contract 提交有 evidencePurpose、parentContractId 的最小补充查询。补充查询受预算、权限及指标定义约束；不可获得时报告能力缺口，不得捏造数据。
 
 ## 常用分解方法（写代码时按需选择，不是固定套路）
 
@@ -58,7 +58,7 @@ version: 1.0
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "kind": "ATTRIBUTION",
   "metric": { "label": "指标名", "unit": "单位", "isRate": false },
   "periods": { "current": "本期", "previous": "上期" },
@@ -73,11 +73,29 @@ version: 1.0
     { "code": "SHARE_SUM", "scale": 1 },
     { "code": "DELTA_CONSISTENT" }
   ],
+  "bindings": [
+    {
+      "target": "totals.current",
+      "expression": {
+        "op": "SOURCE", "artifactId": "当前查询产物ID", "dataHash": "该快照数据哈希",
+        "field": "已查询的指标字段", "aggregation": "SUM", "filters": []
+      }
+    }
+  ],
+  "executiveSummary": "根据已核验数据概述变化，解释不得宣称为已证实因果",
+  "findings": [
+    {"title": "数据观察", "statement": "该分组变化", "status": "SUPPORTED", "confidence": "HIGH", "evidenceRefs": ["row:分组键"]}
+  ],
+  "opportunities": [],
   "notes": ["口径说明、假设与局限"]
 }
 ```
 
 规则：
+
+- 示例中的 bindings 只展示结构；每个非空数值都需要唯一绑定，包括 totals 和 rows.<索引> 下的数值。不适用的值写 null，不要填零占位。
+- base/current 只读取唯一指标单元格或可加指标合计；其他统计先通过查询契约计算。派生证据表达式支持 ADD/SUBTRACT/MULTIPLY/DIVIDE 与 ABS；禁止用常量替代来源。
+- 报告分组 key/label 使用真实枚举值，整体用 all；源指标、单位和分组必须与查询一致。正式报告只发布平台复算后的规范化产物，原始生成附件不自动获得发布资格。
 
 - 只有确实成立时才声明对应 claim；平台会逐条复算，不成立就整轮拒绝。
 - `share` 的分母必须明确：占净变化，还是占变动总量。两者不要混用。

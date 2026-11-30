@@ -32,6 +32,7 @@ function columnKey(column) {
 }
 
 function numericValue(value) {
+  if (value === null || value === undefined || value === '') return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -178,13 +179,13 @@ export function analyzeResultFacts({
   const facts = {
     rowCount: rows.length,
     columnCount: columns.length,
-    metricTotals: metricColumns.filter((column) => !isRateColumn(column)).map((column) => ({
+    metricTotals: metricColumns.filter(column => !isRateColumn(column) && column.additive !== false
+      && !['AVG', 'MIN', 'MAX', 'COUNT_DISTINCT'].includes(String(column.aggregation ?? column.aggregator ?? '').toUpperCase())).map((column) => ({
       column: columnKey(column),
       name: column.name ?? columnKey(column),
       presentation: presentationOf(column),
-      total: round(rows.reduce((sum, row) => (
-        sum + (numericValue(row?.[columnKey(column)]) ?? 0)
-      ), 0)),
+      total: rows.some(row => numericValue(row?.[columnKey(column)]) !== null)
+        ? round(rows.reduce((sum, row) => sum + (numericValue(row?.[columnKey(column)]) ?? 0), 0)) : null,
     })),
     primaryValues: metricColumns.map((column) => ({
       column: columnKey(column),
@@ -248,6 +249,7 @@ export function buildResultAnalysisText(facts, {
     return '按当前条件没有查到数据。';
   }
   for (const total of facts.metricTotals ?? []) {
+      if (total.total === null) continue;
       lines.push(`${total.name}合计 ${formatValue(total.total, total.presentation)}`);
   }
   for (const item of facts.primaryValues ?? []) {

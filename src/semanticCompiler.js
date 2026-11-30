@@ -1,3 +1,4 @@
+import { validateMetricAggregation } from './metricSemantics.js';
 import { randomUUID } from 'node:crypto';
 import { datasetExecution } from './datasetExecution.js';
 function uniqueStrings(values) {
@@ -188,9 +189,7 @@ export class SemanticCompiler {
   }
 
   bindPermissions(plan, scope) {
-    const requested = new Map(
-      plan.agentFilters.map((filter) => [filter.bizName, filter]),
-    );
+    const requested = [...plan.agentFilters];
     const policyFilters = [];
     for (const policy of scope?.rowPolicies ?? []) {
       const filter = {
@@ -200,13 +199,12 @@ export class SemanticCompiler {
         source: 'POLICY',
         policyId: policy.id,
       };
-      requested.set(policy.dimension, filter);
       policyFilters.push(filter);
     }
     return {
       ...plan,
       policyFilters,
-      filters: [...requested.values()],
+      filters: [...requested, ...policyFilters],
     };
   }
 
@@ -277,6 +275,8 @@ export class SemanticCompiler {
           code: 'DATASET_METRIC_NOT_FOUND',
           message: `业务数据集指标字段不存在: ${metric.field}`,
         });
+      } else if (!validateMetricAggregation(field, metric.aggregator)) {
+        issues.push({ level: 'ERROR', code: 'METRIC_AGGREGATION_CONFLICT', message: '指标聚合不符合字段定义: ' + metric.field });
       } else if (
         field.role !== 'METRIC'
         && !['COUNT', 'COUNT_DISTINCT'].includes(
@@ -330,17 +330,10 @@ export class SemanticCompiler {
   }
 
   bindDatasetPermissions(plan, scope, fieldMap = {}, valueMap = {}) {
-    const requested = new Map(
-      plan.agentFilters.map((filter) => [
-        filter.bizName,
-        {
-          field: filter.bizName,
-          operator: filter.operator,
-          value: filter.value,
-          source: 'AGENT',
-        },
-      ]),
-    );
+    const requested = plan.agentFilters.map(filter => ({
+      field: filter.bizName, operator: filter.operator, value: filter.value,
+      scope: filter.scope ?? 'ROW', source: 'AGENT',
+    }));
     const policyFilters = [];
     for (const policy of scope?.rowPolicies ?? []) {
       const targetField = fieldMap[policy.dimension] ?? policy.dimension;
@@ -354,13 +347,12 @@ export class SemanticCompiler {
         source: 'POLICY',
         policyId: policy.id,
       };
-      requested.set(policy.dimension, filter);
       policyFilters.push(filter);
     }
     return {
       ...plan,
       policyFilters,
-      filters: [...requested.values()],
+      filters: [...requested, ...policyFilters],
     };
   }
 

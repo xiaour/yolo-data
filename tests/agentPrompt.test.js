@@ -75,7 +75,7 @@ test('dataset semantic confirmation does not block unfiltered metric aggregation
 
   assert.match(prompt, /数值指标的默认值域\/枚举与无筛选的汇总查询无关/);
   assert.match(prompt, /“上个月\/上月”表示上一完整自然月/);
-  assert.match(prompt, /本地指标已确认后，若所选数据集存在同名\/同义的 METRIC 字段/);
+  assert.match(prompt, /正式指标映射由平台的 semanticDefinition 自动绑定/);
 });
 
 test('analysis report prompt requires code execution after the evidence snapshot', () => {
