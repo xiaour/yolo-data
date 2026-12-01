@@ -5,7 +5,9 @@ import { QueryContractCompiler } from '../src/queryContractCompiler.js';
 import { SemanticCompiler } from '../src/semanticCompiler.js';
 import { applyColumnPolicies } from '../src/permissions.js';
 import { dialectDataset } from './fixtures/dialectDataset.js';
-import { normalizeDerivedMetrics, applyDerivedMetrics } from '../src/derivedMetrics.js';
+import { buildDatasetQuery } from '../src/datasetQueryCompiler.js';
+import { normalizeDerivedMetrics } from '../src/derivedMetricNormalize.js';
+import { applyDerivedMetrics } from '../src/derivedMetrics.js';
 import { buildQueryContract, stabilizeQueryResult, queryFingerprint } from '../src/queryContract.js';
 import { analyzeResultFacts, buildResultAnalysisText } from '../src/resultAnalyst.js';
 import { assertSemanticVersion, bindMetricSemantics, attachGovernedMetrics, governedSemanticPolicy } from '../src/metricSemantics.js';
@@ -48,9 +50,9 @@ test('column policies follow source fields and derived lineage instead of output
 });
 
 test('datetime date-only end includes the complete final day', () => {
-  const { service, dataset: ds, fields: metadata } = dialectDataset('MYSQL', 'main');
+  const { dataset: ds, fields: metadata } = dialectDataset('MYSQL', 'main');
   metadata[0].dataType = 'datetime';
-  const compiled = service.buildQueryFromMetadata(ds, metadata, { metrics: ['amount'],
+  const compiled = buildDatasetQuery(ds, metadata, { metrics: ['amount'],
     dateRange: { field: 'day', startDate: '2026-10-01', endDate: '2026-10-31' } });
   const db = new DatabaseSync(':memory:');
   try {
