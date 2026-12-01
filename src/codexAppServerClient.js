@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
+import { APP_VERSION } from './version.js';
 
 function rpcError(payload) {
   const message = payload?.error?.message ?? payload?.message ?? 'Codex app-server request failed';
@@ -95,7 +96,7 @@ export class CodexAppServerClient {
     cwd = process.cwd(),
     env = process.env,
     spawnImpl = spawn,
-    clientInfo = { name: 'yolo-data', title: 'YOLO Data', version: '1.2.0' },
+    clientInfo = { name: 'yolo-data', title: 'YOLO Data', version: APP_VERSION },
   } = {}) {
     this.command = command;
     this.args = args;

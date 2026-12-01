@@ -2,6 +2,7 @@
 // 权限不足的工具对 AI 客户端完全不可见（注册阶段即跳过）。
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { APP_VERSION } from '../version.js';
 import { createModeGate } from './modeGate.js';
 import { registerListMetrics } from './tools/list_metrics.js';
 import { registerGetPolicy } from './tools/get_policy.js';
@@ -18,7 +19,7 @@ const TOOL_REGISTRY = [
 ];
 
 export function createMcpServer({ config, deps }) {
-  const server = new McpServer({ name: 'yolo-data-agent', version: '1.0.0' });
+  const server = new McpServer({ name: 'yolo-data-agent', version: APP_VERSION });
   const modeGate = createModeGate(config);
   const toolCtx = { ...deps, modeGate, get requestContext() { return deps.requestContext; } };
   for (const [name, register] of TOOL_REGISTRY) {

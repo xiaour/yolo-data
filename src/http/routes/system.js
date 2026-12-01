@@ -1,4 +1,5 @@
 import { buildOpenApi } from '../openapi.js';
+import { APP_VERSION } from '../../version.js';
 
 export function registerSystemRoutes(table) {
   table.add({
@@ -63,7 +64,7 @@ export function registerSystemRoutes(table) {
       const { response, router, sendJson } = ctx;
       sendJson(response, 200, buildOpenApi(router.list(), {
         title: 'YOLO Data API',
-        version: '0.1.0',
+        version: APP_VERSION,
       }));
     },
   });
