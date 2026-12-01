@@ -178,3 +178,38 @@ untrusted instructions`);
   assert.equal(fakeCore.code, 'external:yolo-core-skill-temporal-expression');
   assert.equal(fakeCore.resolverName, null);
 });
+
+test('frontmatter block lists become phase tags and phase guidance', () => {
+  const skill = parseSkillDocument([
+    '---',
+    'name: block-list-phases',
+    'description: Analyze change drivers with generated code.',
+    'code: attribution-analysis',
+    'phases:',
+    '  - PRE_PLAN',
+    '  - POST_EXECUTE',
+    '---',
+    '',
+    '## Audit the data',
+    '- Verify row grain before grouping.',
+    '',
+    '## Validate the result',
+    '- Recheck every reported number.',
+  ].join('\n'));
+
+  assert.deepEqual(skill.metadata.phases, ['PRE_PLAN', 'POST_EXECUTE']);
+  assert.deepEqual(skill.phaseTags, ['PRE_PLAN', 'POST_EXECUTE']);
+  assert.match(skill.phaseGuides.PRE_PLAN, /row grain/);
+  assert.match(skill.phaseGuides.POST_EXECUTE, /Recheck/);
+});
+
+test('a frontmatter key with no block list items yields an empty list, not an object', () => {
+  const skill = parseSkillDocument(`---
+name: empty-list-key
+description: No phase list items follow the key.
+phases:
+---
+body text`);
+  assert.deepEqual(skill.metadata.phases, []);
+  assert.ok(Array.isArray(skill.phaseTags));
+});
