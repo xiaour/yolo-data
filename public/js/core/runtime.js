@@ -1,4 +1,6 @@
-import { ICONS } from './icons.js';
+import { enhanceCustomSelects } from './runtimeSelect.js';
+import { hydrateIcons, icon } from './runtimeIcons.js';
+import { escapeHtml, formatDate } from './runtimeFormat.js';
 import { renderSafeMarkdown } from '../../markdown.js';
 import { visibleExecutionStages } from '../../executionDetails.js';
 import {
@@ -68,389 +70,6 @@ const state = {
   chatChartInstances: new Map(),
 };
 
-function icon(name, label = '') {
-  return `<span class="icon" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"><svg viewBox="0 0 24 24">${ICONS[name] ?? ICONS['circle-alert']}</svg></span>`;
-}
-
-function hydrateIcons(root = document) {
-  root.querySelectorAll('[data-icon]').forEach((element) => {
-    element.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[element.dataset.icon] ?? ICONS['circle-alert']}</svg>`;
-  });
-}
-
-const customSelectRegistry = new WeakMap();
-
-function optionText(option) {
-  return String(option?.textContent ?? option?.value ?? '').trim();
-}
-
-function customSelectParts(wrapper) {
-  return wrapper?.__customSelectParts ?? null;
-}
-
-function closeCustomSelects(except = null) {
-  document.querySelectorAll('.ui-select-menu').forEach((menu) => {
-    if (menu.__ownerWrapper && !menu.__ownerWrapper.isConnected) {
-      menu.remove();
-    }
-  });
-  document.querySelectorAll('.ui-select.is-open').forEach((wrapper) => {
-    if (wrapper !== except) {
-      wrapper.classList.remove('is-open');
-      const parts = customSelectParts(wrapper);
-      parts?.trigger?.setAttribute('aria-expanded', 'false');
-      parts?.menu?.classList.remove('is-open');
-      if (parts?.menu && !wrapper.isConnected) {
-        parts.menu.remove();
-      }
-    }
-  });
-}
-
-function positionCustomSelectMenu(wrapper) {
-  const parts = customSelectParts(wrapper);
-  const { trigger, menu } = parts ?? {};
-  if (!trigger || !menu) {
-    return;
-  }
-  const rect = trigger.getBoundingClientRect();
-  parts.anchorRect = rect;
-  const menuWidth = wrapper.classList.contains('is-icon-only')
-    ? Math.max(220, menu.scrollWidth)
-    : Math.max(rect.width, menu.scrollWidth, 180);
-  const spaceBelow = window.innerHeight - rect.bottom - 10;
-  const openUp = spaceBelow < Math.min(menu.scrollHeight, 280) && rect.top > spaceBelow;
-  menu.style.width = `${menuWidth}px`;
-  if (wrapper.classList.contains('is-icon-only')) {
-    menu.style.left = `${Math.max(8, rect.right - menuWidth)}px`;
-  } else {
-    menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8))}px`;
-  }
-  if (openUp) {
-    menu.style.top = 'auto';
-    menu.style.bottom = `${window.innerHeight - rect.top + 6}px`;
-    menu.classList.add('is-drop-up');
-  } else {
-    menu.style.top = `${rect.bottom + 6}px`;
-    menu.style.bottom = 'auto';
-    menu.classList.remove('is-drop-up');
-  }
-}
-
-function rebuildCustomSelectMenu(select, wrapper) {
-  const { menu } = customSelectParts(wrapper) ?? {};
-  if (!menu) {
-    return;
-  }
-  menu.replaceChildren();
-  for (const option of select.options) {
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.className = 'ui-select-option';
-    item.dataset.value = option.value;
-    item.setAttribute('role', 'option');
-    item.setAttribute('aria-selected', option.selected ? 'true' : 'false');
-    item.disabled = option.disabled;
-
-    const label = document.createElement('span');
-    label.className = 'ui-select-option-label';
-    label.textContent = optionText(option);
-    const check = document.createElement('span');
-    check.className = 'ui-select-check';
-    check.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>';
-    item.append(label, check);
-    item.addEventListener('click', () => {
-      if (option.disabled) {
-        return;
-      }
-      select.value = option.value;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      syncCustomSelect(select, wrapper);
-      closeCustomSelects();
-      wrapper.querySelector('.ui-select-trigger')?.focus();
-    });
-    menu.append(item);
-  }
-}
-
-function syncCustomSelect(select, wrapper) {
-  const parts = customSelectParts(wrapper);
-  const { trigger, label, menu } = parts ?? {};
-  if (!trigger || !menu) {
-    return;
-  }
-  const selected = select.selectedOptions?.[0] ?? select.options[select.selectedIndex];
-  if (label) {
-    label.textContent = optionText(selected) || '请选择';
-  }
-  trigger.disabled = Boolean(select.disabled);
-  wrapper.classList.toggle('is-disabled', Boolean(select.disabled));
-  menu.querySelectorAll('.ui-select-option').forEach((item) => {
-    const isSelected = item.dataset.value === select.value;
-    item.classList.toggle('is-selected', isSelected);
-    item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-  });
-}
-
-function enhanceCustomSelect(select) {
-  if (
-    !(select instanceof HTMLSelectElement)
-    || customSelectRegistry.has(select)
-    || select.closest('.ui-select')
-  ) {
-    return;
-  }
-  const wrapper = document.createElement('span');
-  wrapper.className = 'ui-select';
-  if (select.closest('.topbar-icon-btn')) {
-    wrapper.classList.add('is-icon-only');
-  }
-  select.parentNode.insertBefore(wrapper, select);
-  wrapper.append(select);
-  select.classList.add('ui-select-native');
-
-  const trigger = document.createElement('button');
-  trigger.type = 'button';
-  trigger.className = 'ui-select-trigger';
-  trigger.setAttribute('aria-haspopup', 'listbox');
-  trigger.setAttribute('aria-expanded', 'false');
-  const label = document.createElement('span');
-  label.className = 'ui-select-label';
-  const chevron = document.createElement('span');
-  chevron.className = 'ui-select-chevron';
-  chevron.innerHTML = icon('chevron-down');
-  trigger.append(label, chevron);
-
-  const menu = document.createElement('div');
-  menu.className = 'ui-select-menu';
-  if (wrapper.classList.contains('is-icon-only')) {
-    menu.classList.add('is-icon-only');
-  }
-  if (select.closest('.theme-breadcrumb')) {
-    menu.classList.add('is-theme-menu');
-  }
-  menu.setAttribute('role', 'listbox');
-  wrapper.append(trigger);
-  document.body.append(menu);
-  menu.__ownerWrapper = wrapper;
-  wrapper.__customSelectParts = { trigger, label, menu };
-
-  trigger.addEventListener('click', (event) => {
-    event.stopPropagation();
-    const opening = !wrapper.classList.contains('is-open');
-    closeCustomSelects(wrapper);
-    wrapper.classList.toggle('is-open', opening);
-    menu.classList.toggle('is-open', opening);
-    trigger.setAttribute('aria-expanded', opening ? 'true' : 'false');
-    if (opening) {
-      rebuildCustomSelectMenu(select, wrapper);
-      syncCustomSelect(select, wrapper);
-      positionCustomSelectMenu(wrapper);
-    }
-  });
-  trigger.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      closeCustomSelects();
-    }
-  });
-  select.addEventListener('change', () => syncCustomSelect(select, wrapper));
-  new MutationObserver(() => syncCustomSelect(select, wrapper)).observe(select, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['disabled'],
-  });
-
-  customSelectRegistry.set(select, wrapper);
-  syncCustomSelect(select, wrapper);
-}
-
-function enhanceCustomSelects(root = document) {
-  if (root instanceof HTMLSelectElement) {
-    enhanceCustomSelect(root);
-  }
-  root.querySelectorAll?.('select').forEach(enhanceCustomSelect);
-}
-
-document.addEventListener('click', () => closeCustomSelects());
-window.addEventListener('resize', () => closeCustomSelects());
-window.addEventListener('scroll', (event) => {
-  // Scrolling a long option list must not dismiss its own popup.
-  if (event.target instanceof Element && event.target.closest('.ui-select-menu')) return;
-  if (event.target === document) {
-    const parts = customSelectParts(document.querySelector('.ui-select.is-open'));
-    const rect = parts?.trigger?.getBoundingClientRect();
-    const anchor = parts?.anchorRect;
-    // The trigger click can follow viewport scrolling before its queued scroll
-    // event arrives. Keep the popup if it is already anchored at that position.
-    if (rect && anchor && ['top', 'left', 'width', 'height'].every(key => rect[key] === anchor[key])) return;
-  }
-  closeCustomSelects();
-}, true);
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#039;');
-}
-
-function escapeAttr(value) {
-  return escapeHtml(value).replaceAll('\n', ' ');
-}
-
-function parseJson(value, fallback) {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return fallback;
-  }
-}
-
-function formatNumber(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) {
-    return value ?? '-';
-  }
-  return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
-}
-
-function formatPresentationText(value, column) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) {
-    return '-';
-  }
-  const decimals = Number.isInteger(column?.displayDecimals)
-    ? column.displayDecimals
-    : 2;
-  const text = number.toLocaleString('zh-CN', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  });
-  const prefix = String(column?.prefix ?? '');
-  const suffix = String(column?.suffix ?? '');
-  if (column?.presentationType === 'percent') {
-    return `${prefix}${text}%${suffix && suffix !== '%' ? suffix : ''}`;
-  }
-  return `${prefix}${text}${suffix}`;
-}
-
-function formatPresentationCell(value, column) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) {
-    return '-';
-  }
-  const scaled = number * (Number(column?.displayScale) || 1);
-  return formatPresentationText(scaled, column);
-}
-
-function presentationChartValue(value, column) {
-  const number = Number(value ?? 0);
-  if (!Number.isFinite(number)) {
-    return 0;
-  }
-  return column?.presentationType
-    ? number * (Number(column?.displayScale) || 1)
-    : number;
-}
-
-function formatDurationSeconds(value) {
-  const milliseconds = Number(value);
-  if (!Number.isFinite(milliseconds)) {
-    return '-';
-  }
-  const seconds = Math.max(0, milliseconds) / 1000;
-  if (seconds === 0) {
-    return '<0.001 秒';
-  }
-  if (seconds < 1) {
-    return `${seconds.toFixed(3)} 秒`;
-  }
-  if (seconds < 10) {
-    return `${seconds.toFixed(2)} 秒`;
-  }
-  return `${seconds.toFixed(1)} 秒`;
-}
-
-function formatDate(value) {
-  if (!value) {
-    return '-';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return String(value);
-  }
-  return date.toLocaleString('zh-CN', { hour12: false });
-}
-
-function formatTemporalValue(value, timeGrain) {
-  const text = String(value ?? '');
-  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
-  if (!match) {
-    return text;
-  }
-  const [, year, month, day] = match;
-  switch (String(timeGrain ?? '').toUpperCase()) {
-    case 'MONTH':
-      return `${year}-${month}`;
-    case 'QUARTER':
-      return `${year}-Q${Math.floor((Number(month) - 1) / 3) + 1}`;
-    case 'YEAR':
-      return year;
-    case 'WEEK': {
-      const date = new Date(`${text}T00:00:00Z`);
-      const weekday = date.getUTCDay() || 7;
-      date.setUTCDate(date.getUTCDate() + 4 - weekday);
-      const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-      const week = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
-      return `${year}-W${String(week).padStart(2, '0')}`;
-    }
-    default:
-      return text;
-  }
-}
-
-function isTemporalColumn(column) {
-  const showType = String(column?.showType ?? '').toUpperCase();
-  return showType === 'DATE'
-    || showType === 'TIME'
-    || /日期|时间|月份|月度|年份|年度|季度|周次/.test(String(column?.name ?? ''));
-}
-
-function formatSessionTime(value) {
-  if (!value) {
-    return '';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return String(value);
-  }
-  const now = new Date();
-  const sameDay = date.toDateString() === now.toDateString();
-  if (sameDay) {
-    return `${String(date.getHours()).padStart(2, '0')}:${
-      String(date.getMinutes()).padStart(2, '0')
-    }`;
-  }
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) {
-    return '昨天';
-  }
-  const monthDay = `${String(date.getMonth() + 1).padStart(2, '0')}-${
-    String(date.getDate()).padStart(2, '0')
-  }`;
-  return date.getFullYear() === now.getFullYear()
-    ? monthDay
-    : `${date.getFullYear()}-${monthDay}`;
-}
-
-function initials(name) {
-  const text = String(name ?? '?').trim();
-  return text.slice(0, 1).toUpperCase();
-}
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -1206,34 +825,37 @@ window.addEventListener('resize', () => {
   }
 });
 
+export { ICONS } from './icons.js';
+export { icon, hydrateIcons } from './runtimeIcons.js';
 export {
-  ICONS,
-  PAGE_META,
-  state,
-  icon,
-  hydrateIcons,
-  customSelectRegistry,
-  optionText,
-  customSelectParts,
   closeCustomSelects,
+  customSelectParts,
+  customSelectRegistry,
+  enhanceCustomSelect,
+  enhanceCustomSelects,
+  optionText,
   positionCustomSelectMenu,
   rebuildCustomSelectMenu,
   syncCustomSelect,
-  enhanceCustomSelect,
-  enhanceCustomSelects,
-  escapeHtml,
+} from './runtimeSelect.js';
+export {
   escapeAttr,
-  parseJson,
-  formatNumber,
-  formatPresentationText,
-  formatPresentationCell,
-  presentationChartValue,
-  formatDurationSeconds,
+  escapeHtml,
   formatDate,
-  formatTemporalValue,
-  isTemporalColumn,
+  formatDurationSeconds,
+  formatNumber,
+  formatPresentationCell,
+  formatPresentationText,
   formatSessionTime,
+  formatTemporalValue,
   initials,
+  isTemporalColumn,
+  parseJson,
+  presentationChartValue,
+} from './runtimeFormat.js';
+export {
+  PAGE_META,
+  state,
   api,
   persistPreferences,
   streamApi,
