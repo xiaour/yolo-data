@@ -66,7 +66,7 @@ export function createUserMemoryToolHandler({ store, user, themeId = null }) {
     });
     const usable = scoped.filter((document) => document.content.trim() || document.summary.trim());
     if (usable.length === 0) {
-      return {
+        return {
         available: false,
         message: '当前用户还没有沉淀长期记忆，按本轮问题和主题提示词正常执行。',
       };
