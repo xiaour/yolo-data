@@ -4,6 +4,8 @@
 
 <p align="center"><b>让业务人员用自然语言问数，但每一个数字都能被审计。</b></p>
 
+<p align="center"><sub>不是 YOLO 目标检测 / 数据集标注项目。如果你在找那个，请直接关掉。</sub></p>
+
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="license"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.5-brightgreen" alt="node">
