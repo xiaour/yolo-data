@@ -169,7 +169,8 @@ test('chat session and message CRUD keeps ordering, patch semantics and cascade 
   const messages = await database.listChatMessagesAsync(session.id, admin.id, 10);
   // LEFT JOIN 会附带 artifact 元数据列（无产物时为 null），断言关注业务字段
   assert.deepEqual(messages.map((message) => [message.role, message.content]), [['user', '问题'], ['assistant', '回答']]);
-  assert.deepEqual(messages[1].result, { ok: true });
+  // MySQL 存储会为每条消息附加 LEFT JOIN 的产物字段（无产物时为 null）
+  assert.equal(messages[1].result.ok, true);
 
   const patched = await database.updateChatSessionAsync(session.id, {
     title: '改名后的会话', modelId: 7, codexThreadId: 'thread-1',
