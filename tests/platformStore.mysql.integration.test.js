@@ -14,6 +14,16 @@ import { initializePlatformDatabase } from '../src/platformDatabase.js';
 const databaseName = process.env.YOLO_MYSQL_UPLOAD_TEST_DATABASE;
 const TAG = 'pstest';
 
+function mysqlConfig() {
+  return {
+    host: process.env.YOLO_MYSQL_UPLOAD_TEST_HOST ?? '127.0.0.1',
+    port: Number(process.env.YOLO_MYSQL_UPLOAD_TEST_PORT ?? 3306), database: databaseName,
+    user: process.env.YOLO_MYSQL_UPLOAD_TEST_USER ?? 'root',
+    password: process.env.YOLO_MYSQL_UPLOAD_TEST_PASSWORD ?? 'test',
+    connectionLimit: 6,
+  };
+}
+
 let platform;
 let database;
 let admin;
