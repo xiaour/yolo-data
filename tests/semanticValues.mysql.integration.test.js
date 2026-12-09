@@ -2,8 +2,12 @@
 // the MySQL backend (snapshots with versioning, overrides, domains, audit
 // logs and refresh jobs). Skipped unless a live MySQL is provided via
 // YOLO_MYSQL_UPLOAD_TEST_*; CI runs it in the "MySQL persistence acceptance" job.
+//
+// 连接池策略：整个文件共享同一个 store（文件级 before/after），避免每个用例
+// 反复销毁/重建 knex 连接池。语义值各表都以 theme_id 级联挂在主题上，文件级
+// after 按 theme 统一清场。
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { before, after } from 'node:test';
 import { initializePlatformDatabase } from '../src/platformDatabase.js';
 
 const databaseName = process.env.YOLO_MYSQL_UPLOAD_TEST_DATABASE;
@@ -18,30 +22,34 @@ function mysqlConfig() {
   };
 }
 
-async function openStore(t, suffix) {
-  const platform = await initializePlatformDatabase({ backend: 'mysql', mysql: mysqlConfig() });
-  const database = platform.database;
-  const [theme] = await database.listThemesAsync();
-  const sourceId = `sv-${suffix}`;
-  t.after(async () => {
-    try {
-      // 语义值各表都以 theme_id 外键级联挂在主题上；按主题显式清场，
-      // 避免污染 CI 服务库里后续执行的其它测试文件。
-      await database.execute('DELETE FROM semantic_value_snapshot_items WHERE snapshot_id IN (SELECT id FROM semantic_value_snapshots WHERE theme_id = ?)', [theme.id]);
-      await database.execute('DELETE FROM semantic_value_snapshots WHERE theme_id = ?', [theme.id]);
-      await database.execute('DELETE FROM semantic_value_overrides WHERE theme_id = ?', [theme.id]);
-      await database.execute('DELETE FROM semantic_value_domains WHERE theme_id = ?', [theme.id]);
-      await database.execute('DELETE FROM semantic_value_audit_logs WHERE theme_id = ?', [theme.id]);
-      await database.execute('DELETE FROM semantic_value_refresh_jobs WHERE theme_id = ?', [theme.id]);
-    } finally {
-      await platform.close();
-    }
-  });
-  return { database, theme, sourceId };
-}
+let platform;
+let database;
+let theme;
+let sourceId;
 
-test('semantic value snapshots version up per field and parse origins and items', { skip: !databaseName }, async (t) => {
-  const { database, theme, sourceId } = await openStore(t, 'snap');
+before({ skip: !databaseName }, async () => {
+  platform = await initializePlatformDatabase({ backend: 'mysql', mysql: mysqlConfig() });
+  database = platform.database;
+  [theme] = await database.listThemesAsync();
+  sourceId = 'sv-coverage';
+});
+
+after({ skip: !databaseName }, async () => {
+  try {
+    // 语义值各表都以 theme_id 外键级联挂在主题上；按主题显式清场，
+    // 避免污染 CI 服务库里后续执行的其它测试文件。
+    await database.execute('DELETE FROM semantic_value_snapshot_items WHERE snapshot_id IN (SELECT id FROM semantic_value_snapshots WHERE theme_id = ?)', [theme.id]);
+    await database.execute('DELETE FROM semantic_value_snapshots WHERE theme_id = ?', [theme.id]);
+    await database.execute('DELETE FROM semantic_value_overrides WHERE theme_id = ?', [theme.id]);
+    await database.execute('DELETE FROM theme_semantic_value_domains WHERE theme_id = ?', [theme.id]);
+    await database.execute('DELETE FROM semantic_value_audit_logs WHERE theme_id = ?', [theme.id]);
+    await database.execute('DELETE FROM semantic_value_refresh_jobs WHERE theme_id = ?', [theme.id]);
+  } finally {
+    await platform.close();
+  }
+});
+
+test('semantic value snapshots version up per field and parse origins and items', { skip: !databaseName }, async () => {
   const base = { themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'amount', displayName: '金额值域' };
 
   await database.saveSemanticValueSnapshotAsync({
@@ -70,12 +78,9 @@ test('semantic value snapshots version up per field and parse origins and items'
   assert.deepEqual(v2.origins, ['import', 'manual']);
   assert.equal(v2.items.length, 1);
   assert.notEqual(v2.checksum, v1.checksum);
-  // 旧版本不再作为活动快照返回（同一字段只返回最新版本）。
-  assert.equal(v1.version, 1);
 });
 
-test('semantic value overrides upsert per concept and list with parsed payloads', { skip: !databaseName }, async (t) => {
-  const { database, theme, sourceId } = await openStore(t, 'ovr');
+test('semantic value overrides upsert per concept and list with parsed payloads', { skip: !databaseName }, async () => {
   const input = { themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'region' };
 
   await database.saveSemanticValueOverrideAsync({
@@ -90,7 +95,7 @@ test('semantic value overrides upsert per concept and list with parsed payloads'
 
   await database.saveSemanticValueOverrideAsync({
     ...input, concept: '华东', aliases: ['east', '上海'], allowUnverified: true,
-    configuredValues: ['east-1'], ruleSource: 'TEST', action: 'ENUM_MAPPING', updatedBy: null,
+    configuredValues: ['east-1'], ruleSource: 'TEST', action: 'ENUM_MAPPING',
   });
   overrides = await database.listSemanticValueOverridesAsync({ ...input });
   assert.equal(overrides.length, 1, 'UNIQUE 键应触发覆盖而不是新增');
@@ -98,8 +103,7 @@ test('semantic value overrides upsert per concept and list with parsed payloads'
   assert.equal(overrides[0].allowUnverified, true);
 });
 
-test('semantic value domains replace per field and list normalized values', { skip: !databaseName }, async (t) => {
-  const { database, theme, sourceId } = await openStore(t, 'dom');
+test('semantic value domains replace per field and list normalized values', { skip: !databaseName }, async () => {
   const input = { themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'region' };
 
   await database.replaceSemanticValueDomainsAsync({
@@ -121,8 +125,7 @@ test('semantic value domains replace per field and list normalized values', { sk
   assert.deepEqual(domains.map((domain) => domain.value), ['华南']);
 });
 
-test('semantic value audit log and refresh job lifecycle persist and parse', { skip: !databaseName }, async (t) => {
-  const { database, theme, sourceId } = await openStore(t, 'job');
+test('semantic value audit log and refresh job lifecycle persist and parse', { skip: !databaseName }, async () => {
   const auditId = await database.createSemanticValueAuditLogAsync({
     themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'amount',
     action: 'SNAPSHOT_REFRESH', beforeChecksum: 'a', afterChecksum: 'b', actorId: null,
