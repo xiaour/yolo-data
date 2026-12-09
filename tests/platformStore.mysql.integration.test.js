@@ -19,14 +19,16 @@ let database;
 let admin;
 let theme;
 
-before({ skip: !databaseName }, async () => {
+before(async () => {
+  if (!databaseName) return;
   platform = await initializePlatformDatabase({ backend: 'mysql', mysql: mysqlConfig() });
   database = platform.database;
   admin = (await database.listUsersAsync()).find((item) => item.username === 'admin');
   [theme] = await database.listThemesAsync();
 });
 
-after({ skip: !databaseName }, async () => {
+after(async () => {
+  if (!databaseName) return;
   try {
     await database.execute('DELETE FROM mcp_query_contracts WHERE contract_id LIKE ?', [`${TAG}:%`]);
     await database.execute('DELETE FROM mcp_api_keys WHERE key_id LIKE ?', [`${TAG}:%`]);
@@ -40,7 +42,8 @@ after({ skip: !databaseName }, async () => {
   }
 });
 
-test('platform settings round-trip values, overwrite scalars and describe missing keys', { skip: !databaseName }, async () => {
+test('platform settings round-trip values, overwrite scalars and describe missing keys', async (t) => {
+  if (!databaseName) return t.skip();
   await database.savePlatformSettingAsync(`${TAG}:config`, { nested: { enabled: true }, rows: 3 });
   const loaded = await database.getPlatformSettingAsync(`${TAG}:config`);
   assert.deepEqual(loaded.value, { nested: { enabled: true }, rows: 3 });
@@ -60,7 +63,8 @@ test('platform settings round-trip values, overwrite scalars and describe missin
   assert.equal(await database.getPlatformSettingAsync(`${TAG}:missing`), null);
 });
 
-test('user preferences merge patches and stay isolated per user', { skip: !databaseName }, async () => {
+test('user preferences merge patches and stay isolated per user', async (t) => {
+  if (!databaseName) return t.skip();
   const other = await database.userRepository.saveUserAsync({
     username: `${TAG}_other`, displayName: `${TAG} other`, role: 'ANALYST', status: 1, attributes: {},
   });
@@ -78,7 +82,8 @@ test('user preferences merge patches and stay isolated per user', { skip: !datab
   assert.equal((await database.getUserPreferencesAsync(admin.id)).chatDensity, 'compact');
 });
 
-test('knowledge gap recording dedupes by term and walks the dismiss/resolve/reopen states', { skip: !databaseName }, async () => {
+test('knowledge gap recording dedupes by term and walks the dismiss/resolve/reopen states', async (t) => {
+  if (!databaseName) return t.skip();
   const term = `${TAG}:华东销售额口径`;
   const first = await database.recordKnowledgeGapAsync({ term, kind: 'QUESTION', source: 'ASK', context: { question: 'q1' } });
   assert.equal(Number(first.count), 1);
@@ -100,7 +105,8 @@ test('knowledge gap recording dedupes by term and walks the dismiss/resolve/reop
   assert.equal(Number(reopened.resolved), 0);
 });
 
-test('MCP API key lifecycle lists, parses scopes and excludes revoked keys', { skip: !databaseName }, async () => {
+test('MCP API key lifecycle lists, parses scopes and excludes revoked keys', async (t) => {
+  if (!databaseName) return t.skip();
   const created = await database.createMcpApiKeyAsync({
     keyId: `${TAG}:k1`, keyHash: `hash-${TAG}-k1`, name: 'acceptance key',
     tenantId: 'acceptance', createdBy: admin.id, scopes: ['mcp:read', 'mcp:query'],
@@ -124,7 +130,8 @@ test('MCP API key lifecycle lists, parses scopes and excludes revoked keys', { s
   assert.equal(await database.getMcpApiKeyByHashAsync(`hash-${TAG}-k1`), null);
 });
 
-test('MCP query contracts round-trip object payloads and freeze status', { skip: !databaseName }, async () => {
+test('MCP query contracts round-trip object payloads and freeze status', async (t) => {
+  if (!databaseName) return t.skip();
   const contractId = `${TAG}:c1`;
   await database.saveMcpQueryContract({
     contractId, tenantId: 'acceptance', userId: admin.id, themeId: theme.id,
@@ -139,7 +146,8 @@ test('MCP query contracts round-trip object payloads and freeze status', { skip:
   assert.equal(await database.getMcpQueryContractAsync(`${TAG}:missing`), null);
 });
 
-test('chat session and message CRUD keeps ordering, patch semantics and cascade delete', { skip: !databaseName }, async () => {
+test('chat session and message CRUD keeps ordering, patch semantics and cascade delete', async (t) => {
+  if (!databaseName) return t.skip();
   const session = await database.createChatSessionAsync({
     userId: admin.id, themeId: theme.id, title: `  ${TAG} 会话  `, modelId: null,
   });

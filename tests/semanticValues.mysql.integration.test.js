@@ -27,14 +27,16 @@ let database;
 let theme;
 let sourceId;
 
-before({ skip: !databaseName }, async () => {
+before(async () => {
+  if (!databaseName) return;
   platform = await initializePlatformDatabase({ backend: 'mysql', mysql: mysqlConfig() });
   database = platform.database;
   [theme] = await database.listThemesAsync();
   sourceId = 'sv-coverage';
 });
 
-after({ skip: !databaseName }, async () => {
+after(async () => {
+  if (!databaseName) return;
   try {
     // 语义值各表都以 theme_id 外键级联挂在主题上；按主题显式清场，
     // 避免污染 CI 服务库里后续执行的其它测试文件。
@@ -49,7 +51,8 @@ after({ skip: !databaseName }, async () => {
   }
 });
 
-test('semantic value snapshots version up per field and parse origins and items', { skip: !databaseName }, async () => {
+test('semantic value snapshots version up per field and parse origins and items', async (t) => {
+  if (!databaseName) return t.skip();
   const base = { themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'amount', displayName: '金额值域' };
 
   await database.saveSemanticValueSnapshotAsync({
@@ -80,7 +83,8 @@ test('semantic value snapshots version up per field and parse origins and items'
   assert.notEqual(v2.checksum, v1.checksum);
 });
 
-test('semantic value overrides upsert per concept and list with parsed payloads', { skip: !databaseName }, async () => {
+test('semantic value overrides upsert per concept and list with parsed payloads', async (t) => {
+  if (!databaseName) return t.skip();
   const input = { themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'region' };
 
   await database.saveSemanticValueOverrideAsync({
@@ -103,7 +107,8 @@ test('semantic value overrides upsert per concept and list with parsed payloads'
   assert.equal(overrides[0].allowUnverified, true);
 });
 
-test('semantic value domains replace per field and list normalized values', { skip: !databaseName }, async () => {
+test('semantic value domains replace per field and list normalized values', async (t) => {
+  if (!databaseName) return t.skip();
   const input = { themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'region' };
 
   await database.replaceSemanticValueDomainsAsync({
@@ -125,7 +130,8 @@ test('semantic value domains replace per field and list normalized values', { sk
   assert.deepEqual(domains.map((domain) => domain.value), ['华南']);
 });
 
-test('semantic value audit log and refresh job lifecycle persist and parse', { skip: !databaseName }, async () => {
+test('semantic value audit log and refresh job lifecycle persist and parse', async (t) => {
+  if (!databaseName) return t.skip();
   const auditId = await database.createSemanticValueAuditLogAsync({
     themeId: theme.id, sourceType: 'INDICATOR', sourceId, fieldName: 'amount',
     action: 'SNAPSHOT_REFRESH', beforeChecksum: 'a', afterChecksum: 'b', actorId: null,
