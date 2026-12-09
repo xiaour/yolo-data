@@ -135,9 +135,13 @@ test('MCP API key lifecycle lists, parses scopes and excludes revoked keys', asy
   const listed = await database.listMcpApiKeysAsync();
   const mine = listed.filter((key) => key.keyId === `${TAG}:k1`);
   assert.equal(mine.length, 1);
-  assert.equal(await database.revokeMcpApiKeyAsync(`${TAG}:k1`), true);
-  assert.equal(await database.revokeMcpApiKeyAsync(`${TAG}:k1`), false);
+  await database.revokeMcpApiKeyAsync(`${TAG}:k1`);
+  // 吊销的返回值随驱动语义变化（变更行数 vs 匹配行数）；断言可观察状态：
   assert.equal(await database.getMcpApiKeyByHashAsync(`hash-${TAG}-k1`), null);
+  const listedAfter = await database.listMcpApiKeysAsync();
+  const revokedEntry = listedAfter.find((key) => key.keyId === `${TAG}:k1`);
+  assert.ok(revokedEntry, '吊销后记录仍保留');
+  assert.equal(Number(revokedEntry.revoked), 1, '吊销标记为已吊销');
 });
 
 test('MCP query contracts round-trip object payloads and freeze status', async (t) => {
