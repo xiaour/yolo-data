@@ -60,6 +60,24 @@ import { createProcessArtifactRecorderAsync } from './processArtifacts.js';
 import { appendUserQuestionWithAttachmentsAsync } from './chatAttachments.js';
 import { tokenBudgetError } from './tokenBudget.js';
 import { USER_MEMORY_TOOLS, createUserMemoryToolHandler } from './userMemoryTools.js';
+import { TOOL_DEFINITIONS } from './agentToolDefinitions.js';
+import {
+  buildDatasetDateRange,
+  defaultMappingProvenance,
+  isDateDimensionName,
+  mapRequestedDimensions,
+  mapRequestedMetrics,
+  normalizeDateInfo,
+  normalizeDetail,
+  normalizeIndicatorSummary,
+  selectColumns,
+  selectDatasetTimeField,
+  selectDateField,
+  selectRows,
+  toolStageCode,
+  metricVariables,
+} from './agentDatasetMapping.js';
+import { buildToolReview, describeToolStep } from './agentToolReview.js';
 import { resolveConversationRuntime } from './conversationRuntime.js';
 import {
   applyConversationDirectivesToPresentationContract,
@@ -6229,4 +6247,4 @@ export class MetricAgentService {
   }
 }
 
-export { TOOL_DEFINITIONS };
+export { TOOL_DEFINITIONS, buildSystemPrompt };

@@ -49,9 +49,9 @@ test('column policies follow source fields and derived lineage instead of output
 });
 
 test('datetime date-only end includes the complete final day', () => {
-  const { service, dataset: ds, fields: metadata } = dialectDataset('MYSQL', 'main');
+  const { dataset: ds, fields: metadata } = dialectDataset('MYSQL', 'main');
   metadata[0].dataType = 'datetime';
-  const compiled = service.buildQueryFromMetadata(ds, metadata, { metrics: ['amount'],
+  const compiled = buildDatasetQuery(ds, metadata, { metrics: ['amount'],
     dateRange: { field: 'day', startDate: '2026-10-01', endDate: '2026-10-31' } });
   const db = new DatabaseSync(':memory:');
   try {
