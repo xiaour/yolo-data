@@ -413,12 +413,12 @@ export function attachAsyncRepositories(store) {
     const fields = ['status','scanned_count','added_count','removed_count','changed_count','error_json','started_at','finished_at'];
     const values = [update.status ?? null, Number.isInteger(update.scannedCount) ? update.scannedCount : null, Number.isInteger(update.addedCount) ? update.addedCount : null, Number.isInteger(update.removedCount) ? update.removedCount : null, Number.isInteger(update.changedCount) ? update.changedCount : null, update.error ? JSON.stringify(update.error) : null, update.startedAt ?? null, update.finishedAt ?? null];
     await store.execute(`UPDATE semantic_value_refresh_jobs SET status=COALESCE(?,status), scanned_count=COALESCE(?,scanned_count), added_count=COALESCE(?,added_count), removed_count=COALESCE(?,removed_count), changed_count=COALESCE(?,changed_count), error_json=COALESCE(?,error_json), started_at=COALESCE(?,started_at), finished_at=COALESCE(?,finished_at) WHERE id=?`, [...values, Number(jobId)]);
-    const [row] = await store.query(`SELECT id, theme_id AS themeId, source_type AS sourceType, source_id AS sourceId, field_name AS fieldName, trigger, status, requested_by AS requestedBy, scanned_count AS scannedCount, added_count AS addedCount, removed_count AS removedCount, changed_count AS changedCount, error_json AS errorJson, started_at AS startedAt, finished_at AS finishedAt, created_at AS createdAt FROM semantic_value_refresh_jobs WHERE id=?`, [Number(jobId)]);
+    const [row] = await store.query(`SELECT id, theme_id AS themeId, source_type AS sourceType, source_id AS sourceId, field_name AS fieldName, \`trigger\`, status, requested_by AS requestedBy, scanned_count AS scannedCount, added_count AS addedCount, removed_count AS removedCount, changed_count AS changedCount, error_json AS errorJson, started_at AS startedAt, finished_at AS finishedAt, created_at AS createdAt FROM semantic_value_refresh_jobs WHERE id=?`, [Number(jobId)]);
     return row ? { ...row, error: parseJson(row.errorJson, {}) } : null;
   };
   store.createSemanticValueRefreshJobAsync = async ({ themeId, sourceType, sourceId, fieldName, trigger = 'MANUAL', requestedBy = null }) => {
     const result = await store.execute(`INSERT INTO semantic_value_refresh_jobs
-      (theme_id, source_type, source_id, field_name, trigger, status, requested_by, scanned_count, added_count, removed_count, changed_count, error_json, started_at, finished_at, created_at)
+      (theme_id, source_type, source_id, field_name, \`trigger\`, status, requested_by, scanned_count, added_count, removed_count, changed_count, error_json, started_at, finished_at, created_at)
       VALUES (?, ?, ?, ?, ?, 'PENDING', ?, 0, 0, 0, 0, '{}', NULL, NULL, ?)`, [Number(themeId), String(sourceType), String(sourceId), String(fieldName), String(trigger), requestedBy ? Number(requestedBy) : null, new Date().toISOString()]);
     return Number(result.insertId);
   };
