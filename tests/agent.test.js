@@ -127,6 +127,43 @@ test('agent does not retry user cancellation or permission failures', async () =
   assert.equal(calls, 2);
 });
 
+test('Codex-planned turns use the theme model for answer-level reflection', async () => {
+  const config = testConfig();
+  const application = await createApplication(config);
+  try {
+    await application.init();
+    let judgeCalls = 0;
+    const themeHarness = {
+      mode: 'responses',
+      async chat() {
+        judgeCalls += 1;
+        return { output_text: JSON.stringify({ answersQuestion: true, consistentWithData: true, needsReplan: false }) };
+      },
+    };
+    const codexHarness = { mode: 'codex', run: async () => ({ content: '' }) };
+    const reflection = await application.agent._runReflection({
+      question: '销售额是多少',
+      answer: '销售额是 10。',
+      result: { columns: [{ name: '销售额', bizName: 'sales', showType: 'NUMBER' }], rows: [{ sales: 10 }] },
+      contract: null,
+      harness: codexHarness,
+      judgeHarness: themeHarness,
+      depth: 0,
+      judgeTimeoutMs: 1000,
+    });
+
+    assert.equal(judgeCalls, 1);
+    assert.equal(reflection.judgeUsed, true);
+    assert.equal(reflection.degraded, false);
+    assert.equal(reflection.passed, true);
+  } finally {
+    application.memoryMaintenance?.stop();
+    await application.businessDatasets.close();
+    await application.database.closeAsync();
+    fs.rmSync(path.dirname(config.dbPath), { recursive: true, force: true });
+  }
+});
+
 test('agent stops when recovery produces the same failure signature', async () => {
   const application = await createAgentApplication(testConfig());
   let calls = 0;

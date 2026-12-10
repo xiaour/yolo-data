@@ -5,6 +5,7 @@ import { QueryContractCompiler } from '../src/queryContractCompiler.js';
 import { SemanticCompiler } from '../src/semanticCompiler.js';
 import { applyColumnPolicies } from '../src/permissions.js';
 import { dialectDataset } from './fixtures/dialectDataset.js';
+import { buildDatasetQuery } from '../src/datasetQueryCompiler.js';
 import { applyDerivedMetrics } from '../src/derivedMetrics.js';
 import { normalizeDerivedMetrics } from '../src/derivedMetricNormalize.js';
 import { buildQueryContract, stabilizeQueryResult, queryFingerprint } from '../src/queryContract.js';
