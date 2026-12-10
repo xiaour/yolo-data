@@ -30,54 +30,6 @@ git clone https://github.com/xiaour/yolo-data.git && cd yolo-data
 bash start.sh        # Windows: .\start.ps1
 # 打开 http://localhost:8088/ ，首次登录后请立即改默认口令
 ```
-=======
-<h1 align="center">YOLO Data Agent</h1>
-
-
-<p align="center"><b>让业务人员用自然语言问数，但每一个数字都能被审计。</b></p>
-
-<p align="center"><sub>不是 YOLO 目标检测 / 数据集标注项目。如果你在找那个，请直接关掉。</sub></p>
-
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="license"></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D22.5-brightgreen" alt="node">
-  <img src="https://img.shields.io/badge/docker-sandbox-2496ED" alt="docker">
-</p>
-
-大多数「ChatBI / Text-to-SQL」项目的做法是：把表结构丢给模型，让它写 SQL。
-问题不在它写错，而在**它写对了你也没法证明它对**——口径藏在模型的隐式理解里，会话一关，什么都没了。
-
-YOLO 换了个做法：**模型只提意图，平台编译成查询契约，校验通过才允许碰数据。**
-
-| | 直接生成 SQL | YOLO |
-|---|---|---|
-| 谁决定口径 | 模型 | 已登记的指标定义（带版本） |
-| 越权风险 | 靠提示词约束 | 权限条件编译进 SQL，提示词绕不过去 |
-| 出错能否回溯 | 不能 | 查询契约 + 结果快照 + 结果指纹 + 来源复算 |
-| 简单问题 | 也走完整链路 | 走确定性快速链路，逐轮路由 |
-| 复杂归因 | 一次生成，容易编 | 多步规划 + 结果校验后才出结论 |
-
-### 60 秒跑起来
-
-```bash
-git clone https://github.com/xiaour/yolo-data.git && cd yolo-data
-bash start.sh        # Windows: .\start.ps1
-# 打开 http://localhost:8088/ ，首次登录后请立即改默认口令
-```
-
-### 它适合谁
-
-- 业务要拿这些数做决策，出了问题要有人负责的团队
-- 已经有指标平台 / 语义层，缺一个能真正跑起来的问数入口
-- 受够了「demo 很惊艳，上线没人用」的 ChatBI 项目
-
-### 现在最需要什么
-
-不是 star，是**挑刺的人**：
-
-- 做过 NL2SQL / Text2SQL 的：来评价「契约编译」是不是多此一举
-- 做安全的：来打权限模型，看能不能绕过
-- 做 BI / 指标平台的：来指出语义层在什么组织结构下会失效
 
 ## 设计目标
 
