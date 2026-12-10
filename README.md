@@ -1,6 +1,35 @@
 [English](README_EN.md) | 简体中文
 
-# YOLO Data Agent｜企业级智能问数与分析平台
+<h1 align="center">YOLO Data Agent|企业级智能问数与分析平台</h1>
+
+<p align="center"><b>让业务人员用自然语言问数，但每一个数字都能被审计。</b></p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="license"></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D22.5-brightgreen" alt="node">
+  <img src="https://img.shields.io/badge/docker-sandbox-2496ED" alt="docker">
+</p>
+
+大多数「ChatBI / Text-to-SQL」项目的做法是：把表结构丢给模型，让它写 SQL。
+问题不在它写错，而在**它写对了你也没法证明它对**——口径藏在模型的隐式理解里，会话一关，什么都没了。
+
+YOLO 换了个做法：**模型只提意图，平台编译成查询契约，校验通过才允许碰数据。**
+
+| | 直接生成 SQL | YOLO |
+|---|---|---|
+| 谁决定口径 | 模型 | 已登记的指标定义（带版本） |
+| 越权风险 | 靠提示词约束 | 权限条件编译进 SQL，提示词绕不过去 |
+| 出错能否回溯 | 不能 | 查询契约 + 结果快照 + 结果指纹 + 来源复算 |
+| 简单问题 | 也走完整链路 | 走确定性快速链路，逐轮路由 |
+| 复杂归因 | 一次生成，容易编 | 多步规划 + 结果校验后才出结论 |
+
+### 60 秒跑起来
+
+```bash
+git clone https://github.com/xiaour/yolo-data.git && cd yolo-data
+bash start.sh        # Windows: .\start.ps1
+# 打开 http://localhost:8088/ ，首次登录后请立即改默认口令
+```
 
 YOLO Data Agent 面向需要统一业务口径、控制数据权限并保留分析证据的团队。用户可以直接用自然语言问数、追问、拆解和分析；管理员负责配置业务主题、指标、数据集、模型、Skills 与权限边界。
 
@@ -124,6 +153,7 @@ flowchart TB
 - **指标与业务数据集**：本地指标目录管理定义，业务数据集负责实际取数；支持 MySQL、TiDB、Doris、PostgreSQL 数据源。
 - **字段语义治理**：维护字段业务名、角色、聚合方式、值域、别名、默认时间字段和启用状态。
 - **连续分析**：支持追问、分组、排行、趋势、同比环比、占比、派生指标、归因和机会点分析。
+- **定时任务**：在定时任务页选择每天、每周或每月的执行时间，也可在问数中输入“每天早上 8 点分析昨天的销售额”直接创建。任务按当前账号权限执行，结果保存在运行记录、独立会话与工作区。
 - **分析报告与工作区**：保留查询快照、图表和证据；查询表格可导出 CSV、JSON、XLSX，正式分析报告发布经过校验的 Markdown 和 JSON。模型生成的其他附件不会自动获得验证资格。
 - **指标版本与严格模式**：语义绑定进入查询契约、指纹和产物；语义或权限变更后旧契约停止执行，完成指标登记的主题可设为仅允许正式指标。
 - **用户记忆**：业务口径确认与偏好自动沉淀分开，支持版本、回滚及个人作用域。
@@ -131,6 +161,7 @@ flowchart TB
 - **Skills 与 MCP**：扩展规划规范、结果验证和外部查询能力，但不能绕过契约与权限。
 - **可观测性**：记录动态 Workflow、工具调用、模型调用、Token、查询计划、错误、反馈和知识缺口。
 - **异常恢复**：对可恢复故障执行有界重试与换策略规划，取消、权限等终止错误不会盲目重试。
+- **内网搜索控制**：系统设置显式控制 Codex Runtime 的 WebSearch，默认关闭；只开放公开网页搜索能力，不改变 YOLO 数据权限。
 
 ## 在线演示
 
@@ -244,6 +275,8 @@ curl -N -X POST http://localhost:8088/api/chat/query/stream \
 ## 相关文档
 
 - [系统架构](docs/architecture.md)
+- [观远指标中心概念与 YOLO 语义层集成设计](docs/guandata-metric-module-core-design.md)
+- [定时任务：创建、执行与部署](docs/scheduled-tasks.md)
 - [指标语义、分析证据与记忆治理](docs/semantic-analysis-governance.md)
 - [代码执行隔离](docs/code-sandbox.md)
 - [长期记忆架构](docs/memory-architecture.md)

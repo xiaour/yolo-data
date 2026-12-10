@@ -30,7 +30,31 @@ export function registerSystemRoutes(table) {
       }
       sendJson(response, 200, {
         localIndicatorCount: await database.localIndicators.countAsync(),
+        codex: await ctx.application.getCodexSettings(),
       });
+    },
+  });
+
+  table.add({
+    id: 'system.settings.codex.update',
+    method: 'PUT',
+    path: '/api/settings/codex',
+    tags: ['system'],
+    summary: '更新 Codex Runtime 网络搜索策略（管理员）',
+    middleware: ['auth', 'admin'],
+    adminOnly: true,
+    handler: async (ctx) => {
+      const { request, response, database, getRequestUser, readJson, sendJson } = ctx;
+      const user = await getRequestUser(request, database);
+      if (user.role !== 'ADMIN') throw Object.assign(new Error('admin permission required'), { statusCode: 403 });
+      const body = await readJson(request);
+      if (typeof body.webSearchEnabled !== 'boolean') {
+        throw Object.assign(new Error('webSearchEnabled 必须是布尔值'), { statusCode: 400 });
+      }
+      const settings = await ctx.application.updateCodexSettings(body);
+      await database.addAuditLogAsync({ userId: user.id, action: 'CODEX_WEB_SEARCH_SETTING_UPDATE',
+        detail: { webSearchEnabled: settings.webSearchEnabled } });
+      sendJson(response, 200, settings);
     },
   });
 

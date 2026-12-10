@@ -157,7 +157,7 @@ body.workspace-open .app-shell {
 }
 
 /* 普通分析员只保留问数、只读的智能体视图与帮助面（使用引导 / 帮助中心），管理面导航整组隐藏。 */
-.main-nav[data-role="ANALYST"] .nav-item:not([data-page="query"]):not([data-page="themes"]):not([data-page="guide"]):not([data-page="help"]),
+.main-nav[data-role="ANALYST"] .nav-item:not([data-page="query"]):not([data-page="themes"]):not([data-page="scheduled-tasks"]):not([data-page="guide"]):not([data-page="help"]),
 .main-nav[data-role="ANALYST"] .nav-group-label[data-admin-only] {
   display: none;
 }
@@ -6258,4 +6258,16 @@ body.is-auth .main-content {
   .context-inheritance-chip {
     max-width: 100%;
   }
+}
+.indicator-dimension-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px 0;
+}
+
+.indicator-dimension-checks .check-item {
+  min-width: 0;
 }

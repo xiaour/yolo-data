@@ -237,10 +237,17 @@ test('Codex harness sends the authoritative YOLO ContextEnvelope on every durabl
 test('Codex runtime uses login-free local providers by default', () => {
   const runtime = buildCodexRuntime({ provider: 'ollama', env: { KEEP: 'yes' } });
   assert.deepEqual(runtime.args, [
-    'app-server', '--stdio', '-c', 'model_provider="ollama"',
+    'app-server', '--stdio', '-c', 'web_search="disabled"', '-c', 'model_provider="ollama"',
   ]);
   assert.equal(runtime.env.KEEP, 'yes');
   assert.equal(runtime.env.YOLO_CODEX_PROVIDER_API_KEY, undefined);
+});
+
+test('Codex WebSearch is disabled by default and only explicitly enabled for live search', () => {
+  const disabled = buildCodexRuntime({ provider: 'ollama', env: {} });
+  const enabled = buildCodexRuntime({ provider: 'ollama', webSearchEnabled: true, env: {} });
+  assert.ok(disabled.args.includes('web_search="disabled"'));
+  assert.ok(enabled.args.includes('web_search="live"'));
 });
 
 test('Codex custom provider receives its API key through the child environment', () => {
@@ -333,5 +340,21 @@ test('Codex harness audits failed runtime turns before rethrowing', async () => 
   assert.equal(audits[0].success, false);
   assert.equal(audits[0].callType, 'CODEX_RUNTIME_TURN');
   assert.equal(audits[0].errorMessage, 'upstream denied');
+});
+
+test('Codex runtime prompt permits WebSearch only when enabled by the explicit setting', async () => {
+  for (const enabled of [false, true]) {
+    let captured;
+    const harness = new CodexAppServerHarness({ enabled: true, model: 'model-a', provider: 'ollama',
+      webSearchEnabled: enabled, cwd: process.cwd(), client: { runTurn: async params => {
+        captured = params;
+        return { content: 'ok', trace: [], usage: {}, durationMs: 1, threadId: 'thread-1', turnId: 'turn-1' };
+      }, close() {} } });
+    await harness.run({ messages: [{ role: 'system', content: 'system' }, { role: 'user', content: 'question' }],
+      tools: [], executeTool: async () => null });
+    const developer = captured.threadParams.developerInstructions;
+    assert.equal(developer.includes('Do not use shell commands, file changes, web search'), !enabled);
+    assert.equal(developer.includes('Open WebSearch is enabled'), enabled);
+  }
 });
 

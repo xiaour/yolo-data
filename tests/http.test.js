@@ -142,7 +142,7 @@ test('local catalog HTTP reads are available without an external platform', asyn
   await withServer(async ({ baseUrl }) => {
     const headers = { 'x-user-id': '1' };
     const settings = await (await fetch(`${baseUrl}/api/settings`, { headers })).json();
-    assert.deepEqual(settings, { localIndicatorCount: 0 });
+    assert.deepEqual(settings, { localIndicatorCount: 0, codex: { webSearchEnabled: false } });
     const health = await (await fetch(`${baseUrl}/api/health`)).json();
     assert.equal(health.source.mode, 'local');
     assert.equal(health.source.localIndicatorManagement, true);
@@ -163,9 +163,6 @@ test('local catalog HTTP reads are available without an external platform', asyn
 test('local catalog sync confirms metadata and management writes remain available', async () => {
   await withServer(async ({ baseUrl, application }) => {
     const admin = { 'x-user-id': '1', 'content-type': 'application/json' };
-    const types = await fetch(`${baseUrl}/api/indicator-types`, { headers: admin });
-    assert.equal(types.status, 200);
-    assert.deepEqual(await types.json(), []);
     const sync = await fetch(`${baseUrl}/api/indicators/sync`, { method: 'POST', headers: admin });
     assert.equal(sync.status, 200);
     assert.deepEqual(await sync.json(), {
@@ -177,7 +174,9 @@ test('local catalog sync confirms metadata and management writes remain availabl
     });
     assert.equal(themeSave.status, 200);
     const indicator = await application.database.localIndicators.save({
-      name: '销售额', bizName: 'sales_amount', typeId: 'sales', typeName: '经营指标',
+      name: '销售额', raw: { semanticDefinition: { schemaVersion: 1, datasetId: 1,
+        timeField: 'day', grain: ['id'], allowedDimensions: ['region'],
+        metrics: [{ field: 'amount', aggregator: 'SUM' }] } },
     });
     const relationSave = await fetch(`${baseUrl}/api/indicators/${encodeURIComponent(indicator.id)}/themes`, {
       method: 'PUT', headers: admin, body: JSON.stringify({ themeIds: [1, 999999] }),
@@ -623,7 +622,7 @@ test('roles are normalized and analysts only receive their granted scope', async
     assert.deepEqual(analyst.managedThemes, []);
     assert.deepEqual(analyst.models, []);
     assert.deepEqual(analyst.dataSources, []);
-    assert.deepEqual(analyst.indicatorTypes, []);
+    assert.equal('indicatorTypes' in analyst, false);
     assert.equal(Object.hasOwn(analyst, 'users'), false);
     assert.equal(analyst.themes.length > 0, true);
     assert.equal(analyst.themes.every((theme) => theme.canManage === false), true);

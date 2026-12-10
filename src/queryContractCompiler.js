@@ -1972,7 +1972,6 @@ export class QueryContractCompiler {
     const ruleSources = [
       theme.systemPrompt,
       theme.description,
-      indicator?.businessCaliber,
       indicator?.description,
       ...(indicator?.metrics ?? []).flatMap((metric) => [
         metric.metricName,
@@ -2158,7 +2157,7 @@ export class QueryContractCompiler {
           window.dateField = definition.timeField;
         }
         if (definition.allowedDimensions) for (const dimension of dimensionFields) {
-          if (!dimension.isTime && !definition.allowedDimensions.includes(dimension.field)) issues.push({
+          if (!definition.allowedDimensions.includes(dimension.field)) issues.push({
             level: 'ERROR', code: 'METRIC_DIMENSION_CONFLICT', message: '维度不在正式指标允许范围内：' + dimension.field,
           });
         }

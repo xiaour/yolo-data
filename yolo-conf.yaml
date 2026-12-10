@@ -47,6 +47,17 @@ platformDatabase:
     initialize: true
     initSqlPath: ./config/platform/mysql-init.sql
 
+# Scheduled analysis / 定时分析
+scheduledTasks:
+  # Enable automatic triggering while the server is running / 服务运行时自动触发；关闭后仍可管理和手动执行
+  enabled: true
+  # Polling interval in milliseconds; minimum 1000 / 轮询间隔（毫秒），最小 1000
+  pollMs: 15000
+  # Concurrent runs per server process (1-8) / 每个服务进程的并发任务数（1-8）
+  concurrency: 2
+  # Maximum duration of each run in milliseconds / 每次执行最长耗时（毫秒）
+  timeoutMs: 600000
+
 skills:
   # Additional Skills directories; empty uses the installation's skills directory / 额外 Skills 目录；留空使用安装目录下的 skills
   directories: []
@@ -115,6 +126,8 @@ agentRuntime:
     # Installed by npm run setup; no Codex account login is required
     # npm run setup 会安装 CLI，不依赖 Codex 个人账号登录
     enabled: true
+    # Public web search for Codex Runtime; disabled by default / Codex Runtime 公网搜索能力，默认关闭
+    webSearchEnabled: false
     # Blank uses the project-local Codex CLI / 留空使用项目本地 Codex CLI
     command: ""
     # ollama | lmstudio | custom | openai; default ollama is login-free

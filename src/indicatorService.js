@@ -7,10 +7,8 @@ export class LocalIndicatorService {
     this.mode = 'local';
   }
 
-  async listTypes() { return this.repository.listTypesAsync(); }
-
-  async listCatalog({ keyword = '', typeId = '', pageSize = 500 } = {}) {
-    const list = await this.repository.listAsync({ keyword, typeId, limit: pageSize, enabledOnly: true });
+  async listCatalog({ keyword = '', pageSize = 500 } = {}) {
+    const list = await this.repository.listAsync({ keyword, limit: pageSize, enabledOnly: true });
     return { list, total: list.length, current: 1, pageSize };
   }
 

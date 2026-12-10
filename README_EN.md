@@ -124,6 +124,8 @@ Queries, recovery, and reflection for an existing session share a session lock. 
 - **Metrics and datasets:** local catalogs manage definitions; business datasets execute actual queries against MySQL, TiDB, Doris, and PostgreSQL sources.
 - **Field semantics:** manage business names, roles, aggregations, value domains, aliases, default time fields, and enabled state.
 - **Continuous analysis:** support follow-ups, grouping, ranking, trends, period comparison, shares, derived metrics, attribution, and opportunity analysis.
+- **Scheduled tasks:** create daily, weekly, or monthly tasks in the task editor, or ask an agent in natural language. Runs use the owner's current permissions and save results to run history, a separate chat session, and its workspace. The server must remain running.
+- **Web search control:** admins can explicitly enable Codex Runtime WebSearch in System Settings. It is disabled by default; this controls Codex's public web-search tool only, not data-source permissions or the configured model provider's network access.
 - **Reports and workspaces:** retain query snapshots, charts, and evidence. Query tables export as CSV, JSON, or XLSX; formal reports publish validated Markdown and JSON. Other model-generated attachments do not automatically qualify as verified output.
 - **Semantic versions and strict mode:** bindings propagate through contracts, fingerprints, and artifacts. Semantic or permission changes stop stale execution; migrated topics can require governed metrics only.
 - **User memory:** business-rule approval is separate from automatic preference consolidation, with versions, rollback, and personal scope.
@@ -244,6 +246,7 @@ curl -N -X POST http://localhost:8088/api/chat/query/stream \
 ## Documentation
 
 - [System architecture](docs/architecture.md)
+- [Scheduled tasks: creation, execution, and deployment (Chinese)](docs/scheduled-tasks.md)
 - [Metric semantics, analytical evidence, and memory governance](docs/semantic-analysis-governance.md)
 - [Code execution isolation](docs/code-sandbox.md)
 - [Long-term memory architecture](docs/memory-architecture.md)

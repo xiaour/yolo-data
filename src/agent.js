@@ -1,5 +1,5 @@
 import { AnalysisEvidenceRun } from './analysisEvidenceRun.js';
-import { assertSemanticVersion, attachGovernedMetrics, governedSemanticPolicy, datasetSemanticSnapshot, semanticVersion } from './metricSemantics.js';
+import { assertSemanticVersion, attachGovernedMetrics, executableAtomicDefinition, governedSemanticPolicy, scanGovernedMetricDimensions, datasetSemanticSnapshot, semanticVersion } from './metricSemantics.js';
 import { suggestChart } from './chart.js';
 import { createAgentToolExecutor } from './agentToolExecutor.js';
 import { createAgentDatasetToolHandlers } from './agentDatasetToolHandlers.js';
@@ -1263,7 +1263,6 @@ function buildToolReview(name, args = {}, result = {}) {
     addFact('命中', `${result.indicators?.length ?? 0} 个指标`);
   } else if (name === 'get_indicator') {
     addFact('指标', result.name);
-    addFact('业务口径', result.businessCaliber);
     addFact('字段', `${result.metrics?.length ?? 0} 个指标 / ${result.dimensions?.length ?? 0} 个维度`);
     addFact(
       '默认值域',
@@ -1689,9 +1688,8 @@ export class MetricAgentService {
   async getIndicatorsForUser(userId, themeId, filters = {}) {
     const { user, theme, scope } = await this.resolveContextAsync(userId, themeId);
     const keyword = filters.keyword ?? '';
-    const typeId = filters.typeId ?? '';
     const limit = Math.max(1, Math.min(Number(filters.limit) || 500, 500));
-    const indicatorsInStore = await this.database.localIndicators?.listAsync({ keyword, typeId, limit, enabledOnly: true }) ?? [];
+    const indicatorsInStore = await this.database.localIndicators?.listAsync({ keyword, limit, enabledOnly: true }) ?? [];
     const indicators = filterIndicatorsByScope(
       indicatorsInStore,
       scope,
@@ -2640,10 +2638,7 @@ export class MetricAgentService {
         indicators: list.map((indicator) => ({
           id: String(indicator.id),
           name: indicator.name,
-          bizName: indicator.bizName,
-          typeName: indicator.typeName,
           description: indicator.description,
-          businessCaliber: indicator.businessCaliber,
           metrics: (indicator.metrics ?? []).map((metric2) => ({
             name: metric2.metricName ?? metric2.name,
             bizName: metric2.metricBizName ?? metric2.bizName,
@@ -2709,15 +2704,12 @@ export class MetricAgentService {
             type: 'INDICATOR',
             id: String(initialized.id),
             name: initialized.name,
-            businessCaliber: initialized.businessCaliber ?? '',
           },
         ],
       });
       return {
         id: String(initialized.id),
         name: initialized.name,
-        bizName: initialized.bizName,
-        businessCaliber: initialized.businessCaliber,
         description: initialized.description,
         metrics: (initialized.metrics ?? []).map((metric2) => ({
           name: metric2.metricName ?? metric2.name,
@@ -3395,7 +3387,6 @@ export class MetricAgentService {
         indicator: {
           id: String(indicator.id),
           name: indicator.name,
-          businessCaliber: indicator.businessCaliber,
         },
         data: secureResult,
         chart,
@@ -3573,6 +3564,9 @@ export class MetricAgentService {
           valueAliases: field.valueAliases ?? {},
           valueSource: field.valueDomain?.source ?? [],
         })),
+        governedMetricDimensions: scanGovernedMetricDimensions(
+          semanticCatalog, dataset, fields, resolvedQuestion,
+        ),
       };
     };
 
@@ -4506,12 +4500,27 @@ export class MetricAgentService {
         }
         const fields = confirmed?.fields
           ?? await this.businessDatasets.getDatasetFieldsAsync(dataset.id, true);
+        const matchingDefinitions = semanticCatalog.filter(indicator => {
+          const spec = indicator.raw?.semanticDefinition;
+          const aliases = [indicator.name, ...(spec?.aliases ?? [])].filter(Boolean);
+          return Boolean(spec) && aliases.some(alias => String(resolvedQuestion).includes(alias));
+        });
+        const governedDatasetIds = new Set(matchingDefinitions.map(indicator => Number(indicator.raw.semanticDefinition.datasetId)));
+        if (governedDatasetIds.size > 1) throw new Error('本问题命中了绑定到多个数据集的正式指标；当前查询契约不支持跨数据集混算，请拆分问题。');
+        if (governedDatasetIds.size === 1 && !governedDatasetIds.has(Number(dataset.id))) {
+          const names = matchingDefinitions.map(indicator => indicator.name).join('、');
+          throw new Error(`正式指标「${names}」绑定的数据集与本次选择不一致；必须使用指标配置的数据集，不能改用相似字段。`);
+        }
+        for (const indicator of matchingDefinitions) {
+          const mapping = executableAtomicDefinition(indicator, dataset, fields);
+          if (!mapping.eligible) throw new Error(`正式指标「${indicator.name}」的字段映射当前不可执行（${mapping.reason}）；请在指标管理中修复绑定后重试。`);
+        }
         result = this.queryContractCompiler.compile({
           question: resolvedQuestion,
           sourceType,
           dataset,
           datasetFields: fields,
-          theme: governedSemanticPolicy(theme, semanticCatalog, dataset),
+          theme: governedSemanticPolicy(theme, semanticCatalog, dataset, fields),
           scope,
           draft: args,
           sourceContext,
@@ -4671,12 +4680,13 @@ export class MetricAgentService {
         if (!freshDataset) throw Object.assign(new Error('数据集授权已失效'), { statusCode: 403 });
         dataset = freshDataset;
         const freshCatalog = filterIndicatorsByScope(await this.database.localIndicators?.listAsync({ limit: 500, enabledOnly: true }) ?? [], scope);
+        const currentFields = await this.businessDatasets.getDatasetFieldsAsync(dataset.id, true);
         if (contract.semanticBinding?.policyVersion !== semanticVersion({ systemPrompt: current.theme.systemPrompt ?? '',
-          semanticPolicy: governedSemanticPolicy(current.theme, freshCatalog, dataset).semanticPolicy ?? {} })) {
+          semanticPolicy: governedSemanticPolicy(current.theme, freshCatalog, dataset, currentFields).semanticPolicy ?? {} })) {
           throw Object.assign(new Error('主题语义策略已变更，请重新编译查询契约。'), { code: 'SEMANTIC_VERSION_CHANGED' });
         }
         assertSemanticVersion(contract.semanticBinding, dataset, attachGovernedMetrics(freshCatalog, dataset,
-          await this.businessDatasets.getDatasetFieldsAsync(dataset.id, true), resolvedQuestion));
+          currentFields, resolvedQuestion));
       }
       const review = this.queryContractCompiler.review(contract, {
         indicator,
@@ -5067,6 +5077,7 @@ export class MetricAgentService {
       const selection = await resolveSemanticFastPathCandidate({
         question: resolvedQuestion,
         theme,
+          indicators: semanticCatalog,
         datasets: businessDatasets,
         preferredDatasetId: primaryBusinessDatasetId,
         loadDatasetFields: (dataset) => this.businessDatasets.getDatasetFieldsAsync(
@@ -5095,6 +5106,8 @@ export class MetricAgentService {
             question: resolvedQuestion,
             theme,
             datasetFields: definition.fields ?? [],
+            dataset: fastDataset,
+            indicators: semanticCatalog,
           });
           if (!fastPath.eligible) {
             throw Object.assign(new Error(fastPath.reason), { semanticFastPathIneligible: true });
@@ -5851,7 +5864,6 @@ export class MetricAgentService {
       indicator: lastIndicator ? {
         id: String(lastIndicator.id),
         name: lastIndicator.name,
-        businessCaliber: lastIndicator.businessCaliber,
       } : null,
       dataset: lastBusinessDataset ? {
         id: lastBusinessDataset.id,

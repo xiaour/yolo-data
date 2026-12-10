@@ -93,7 +93,8 @@ test('P0-1 startup preserves the persisted local indicator catalog', async () =>
     await application.init();
     assert.equal(await application.database.localIndicators.countAsync(), 0);
     const indicator = await application.database.localIndicators.save({
-      name: '销售额', bizName: 'sales_amount', businessCaliber: '已完成订单的金额合计',
+      name: '销售额', raw: { semanticDefinition: { schemaVersion: 1, datasetId: 1, grain: ['id'],
+        timeField: 'date', allowedDimensions: ['region'], metrics: [{ field: 'amount', aggregator: 'SUM' }] } },
     });
     await application.database.closeAsync();
     application = await createApplication(config);
@@ -115,13 +116,13 @@ test('P0-1 local catalog serves metadata without fabricating query results', asy
   try {
     await application.init();
     const indicator = await application.database.localIndicators.save({
-      name: '销售额', bizName: 'sales_amount', typeId: 'sales', typeName: '经营指标',
+      name: '销售额', raw: { semanticDefinition: { schemaVersion: 1, datasetId: 1, grain: ['id'],
+        timeField: 'date', allowedDimensions: ['region'], metrics: [{ field: 'amount', aggregator: 'SUM' }] } },
     });
     const read = await application.indicatorService.listCatalog({ keyword: '销售' });
     assert.deepEqual(read.list, [indicator]);
     assert.equal(read.total, 1);
     assert.deepEqual(await application.indicatorService.getIndicator(indicator.id), indicator);
-    assert.equal((await application.indicatorService.listTypes())[0].id, 'sales');
     await assert.rejects(application.indicatorService.queryIndicator({ indicatorId: indicator.id }),
       (error) => error.code === 'LOCAL_INDICATOR_QUERY_UNSUPPORTED');
     assert.deepEqual(await application.indicatorService.queryIndicatorPresentationEvidence({ indicatorId: indicator.id }),

@@ -83,6 +83,17 @@ function truncateReviewText(value, limit = 12000) {
 
 async function renderQueryPage(root) {
   await ensureChatLoaded();
+  const requestedSession = Number(new URLSearchParams(window.location.search).get('sessionId'));
+  if (requestedSession && !state.chatLoading && Number(state.activeSessionId) !== requestedSession) {
+    state.chatSessions = await api('/api/chat/sessions');
+    if (state.chatSessions.some(item => Number(item.id) === requestedSession)) {
+      window.history.replaceState(null, '', '/');
+      await loadChatSession(requestedSession);
+      return;
+    }
+    toast('会话已删除或无权访问', 'error');
+    window.history.replaceState(null, '', '/');
+  }
   await loadWorkspaceForSession();
   disposeChatCharts();
   const theme = getTheme();
@@ -1259,6 +1270,7 @@ async function runQuestion({
         themeId: state.selectedThemeId,
         question,
         preferredChart: 'auto',
+        requestKey: crypto.randomUUID(),
         modelId: state.selectedModelId ?? null,
         ...(forceNewTask ? { forceNewTask: true } : {}),
         ...(clarificationOptionId ? {

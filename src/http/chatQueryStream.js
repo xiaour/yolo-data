@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { answerInteractiveQuery } from '../scheduledTaskChat.js';
 
 import {
   assistantTextChunks,
@@ -28,6 +29,7 @@ async function streamAssistantAnswer(writeEvent, message, signal) {
 
 export async function answerChatStream({
   agent,
+  scheduledTasks,
   user,
   body,
   signal,
@@ -47,11 +49,12 @@ export async function answerChatStream({
   };
   const heartbeat = createStreamHeartbeat({ writeEvent });
   try {
-    const answer = await agent.answer({
+    const answer = await answerInteractiveQuery({ agent, scheduledTasks,
       userId: user.id,
       themeId: body.themeId ? Number(body.themeId) : undefined,
       sessionId: body.sessionId ? Number(body.sessionId) : undefined,
       question: body.question,
+      requestKey: body.requestKey,
       preferredChart: body.preferredChart,
       clarificationOptionId: body.clarificationOptionId,
       clarificationOptionLabel: body.clarificationOptionLabel,

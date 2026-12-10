@@ -18,6 +18,10 @@ export const CONFIG_FILE_NAMES = ['yolo-conf.yaml', 'yolo-conf.yml'];
 // YAML 路径 → 环境变量名。这张表是唯一事实源：
 // 只有登记过的路径会生效，写错的键在启动时告警，避免「配了但不生效」的沉默故障。
 export const CONFIG_FILE_MAP = {
+  'scheduledTasks.enabled': 'SCHEDULED_TASKS_ENABLED',
+  'scheduledTasks.pollMs': 'SCHEDULED_TASKS_POLL_MS',
+  'scheduledTasks.concurrency': 'SCHEDULED_TASKS_CONCURRENCY',
+  'scheduledTasks.timeoutMs': 'SCHEDULED_TASKS_TIMEOUT_MS',
   'server.port': 'PORT',
   'server.host': 'HOST',
 
@@ -70,6 +74,7 @@ export const CONFIG_FILE_MAP = {
 
   'agentRuntime.defaultMode': 'AGENT_COMPUTE_MODE',
   'agentRuntime.codex.enabled': 'CODEX_RUNTIME_ENABLED',
+  'agentRuntime.codex.webSearchEnabled': 'CODEX_WEB_SEARCH_ENABLED',
   'agentRuntime.codex.command': 'CODEX_COMMAND',
   'agentRuntime.codex.provider': 'CODEX_PROVIDER',
   'agentRuntime.codex.providerBaseUrl': 'CODEX_PROVIDER_BASE_URL',

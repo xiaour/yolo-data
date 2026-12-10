@@ -316,8 +316,8 @@ export async function renderThemeEditorPage(root, theme) {
             <label class="check-item">
               <input type="checkbox" name="themeIndicatorPicker" value="${escapeAttr(indicator.id)}"${selectedIndicatorIds.has(String(indicator.id)) ? ' checked' : ''} />
               <span>
-                <strong>${escapeHtml(indicator.bizName || indicator.name)}</strong>
-                <small class="muted">${escapeHtml(indicator.name)}${indicator.typeName ? ` · ${escapeHtml(indicator.typeName)}` : ''}${indicator.businessCaliber ? ` · ${escapeHtml(indicator.businessCaliber)}` : ''}</small>
+                <strong>${escapeHtml(indicator.name)}</strong>
+                <small class="muted">${escapeHtml(indicator.metrics?.[0]?.aggregator ?? '')}${indicator.metrics?.[0]?.unit ? ` · ${escapeHtml(indicator.metrics[0].unit)}` : ''}</small>
               </span>
             </label>
           `).join('') || '<div class="muted">暂无本地指标，请先在指标管理中新增指标。</div>'}

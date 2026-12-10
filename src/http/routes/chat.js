@@ -1,4 +1,5 @@
 import { answerChatStream } from '../chatQueryStream.js';
+import { answerInteractiveQuery } from '../../scheduledTaskChat.js';
 import { registerChatFeedbackRoutes } from './chatFeedback.js';
 
 export function registerChatRoutes(table) {
@@ -25,6 +26,7 @@ export function registerChatRoutes(table) {
       try {
         const answer = await answerChatStream({
           agent,
+          scheduledTasks: ctx.application.scheduledTasks,
           user,
           body,
           signal: abortController.signal,
@@ -67,11 +69,12 @@ export function registerChatRoutes(table) {
       const { request, response, database, agent, getRequestUser, readJson, sendJson } = ctx;
       const user = await getRequestUser(request, database);
       const body = await readJson(request);
-      const result = await agent.answer({
+      const result = await answerInteractiveQuery({ agent, scheduledTasks: ctx.application.scheduledTasks,
         userId: user.id,
         themeId: body.themeId ? Number(body.themeId) : undefined,
         sessionId: body.sessionId ? Number(body.sessionId) : undefined,
         question: body.question,
+        requestKey: body.requestKey,
         preferredChart: body.preferredChart === 'auto' ? 'auto' : body.preferredChart,
         clarificationOptionId: body.clarificationOptionId,
         clarificationOptionLabel: body.clarificationOptionLabel,

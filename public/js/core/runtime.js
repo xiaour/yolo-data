@@ -13,7 +13,8 @@ import {
 
 const PAGE_META = {
   query: ['开始问数', '面向业务主题的自然语言指标查询'],
-  indicators: ['指标管理', '管理指标快照、主题挂载关系和在线指标口径'],
+  'scheduled-tasks': ['定时任务', '按计划执行智能体问数与分析，保留运行结果'],
+  indicators: ['指标语义', '管理指标语义定义、数据绑定和主题挂载关系'],
   models: ['模型管理', '统一管理模型连接、运行参数和平台默认模型'],
   themes: ['智能体', '按业务主题限定指标范围、维度和回答策略'],
   skills: ['公共 Skills', '管理平台级 Skill 资产池：查看来源与引用、启停公共 Skill、上传新 Skill'],
@@ -48,7 +49,6 @@ const state = {
   selectedThemeId: null, indicatorThemeId: '',
   selectedModelId: null,
   indicators: [],
-  indicatorTypes: [],
   chatSessions: [],
   activeSessionId: null,
   chatMessages: [],
@@ -640,7 +640,7 @@ function applyRoleVisibility() {
   const admin = String(state.currentUser?.role ?? '').toUpperCase() === 'ADMIN';
   document.getElementById('mainNav').dataset.role = admin ? 'ADMIN' : 'ANALYST';
   const page = state.page === 'themeEditor' ? 'themes' : state.page;
-  if (!admin && !['query', 'themes', 'guide', 'help'].includes(page)) {
+  if (!admin && !['query', 'themes', 'scheduled-tasks', 'guide', 'help'].includes(page)) {
     navigate('/', { replace: true });
   }
 }
@@ -897,7 +897,6 @@ async function loadBootstrap(userId) {
   state.businessDatasets = state.bootstrap.businessDatasets ?? [];
   state.dataSources = state.bootstrap.dataSources ?? [];
   state.models = state.bootstrap.models ?? [];
-  state.indicatorTypes = state.bootstrap.indicatorTypes ?? [];
   state.preferences = state.bootstrap.preferences ?? {};
   state.chatDensity = ['detailed', 'compact'].includes(state.preferences.chatDensity)
     ? state.preferences.chatDensity
@@ -936,6 +935,7 @@ async function loadBootstrap(userId) {
 
 
 const pageModuleSpecs = {
+  'scheduled-tasks': () => import('../pages/scheduledTasks.js'),
   query: () => import('../pages/query.js'),
   indicators: () => import('../pages/indicators.js'),
   models: () => import('../pages/models.js'),
@@ -952,6 +952,7 @@ const pageModuleSpecs = {
 };
 const pageModuleCache = new Map();
 const pageRenderers = {
+  'scheduled-tasks': 'renderScheduledTasksPage',
   query: 'renderQueryPage',
   indicators: 'renderIndicatorsPage',
   models: 'renderModelsPage',
@@ -969,6 +970,7 @@ const pageRenderers = {
 };
 const queryHooks = {};
 const routeMatchers = [
+  { pattern: /^\/scheduled-tasks$/, page: 'scheduled-tasks' },
   { pattern: /^\/$/, page: 'query' },
   { pattern: /^\/indicators$/, page: 'indicators' },
   { pattern: /^\/models$/, page: 'models' },

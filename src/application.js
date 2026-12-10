@@ -1,4 +1,5 @@
 import { loadConfig } from './config.js';
+import { ScheduledTaskService } from './scheduledTaskService.js';
 import { resolveAuthMode, seedDefaultPasswordsAsync } from './auth.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -136,6 +137,14 @@ export async function createApplication(config = loadConfig()) {
   const codexRuntimePool = new CodexRuntimePool(codexConfig, {
     onCall: (entry) => llmAudit.record(entry),
   });
+  const codexSettingsRecord = await (database.getPlatformSettingAsync
+    ? database.getPlatformSettingAsync('agentRuntime.codex', null)
+    : Promise.resolve(database.getPlatformSetting('agentRuntime.codex', null)));
+  const codexSettings = codexSettingsRecord?.value && typeof codexSettingsRecord.value === 'object'
+    ? codexSettingsRecord.value : {};
+  if (codexSettings.webSearchEnabled !== undefined) {
+    codexRuntimePool.setWebSearchEnabled(codexSettings.webSearchEnabled === true);
+  }
   const computeModeRouter = new ComputeModeRouter({
     defaultMode: config.agentRuntime?.defaultMode,
   });
@@ -179,6 +188,7 @@ export async function createApplication(config = loadConfig()) {
     codexRuntimePool,
     sessionLock,
   });
+  const scheduledTasks = new ScheduledTaskService({ database, agent, harnessFactory, config: config.scheduledTasks });
   // 长期记忆沉淀依赖主题可用模型：有 key 时用模型提炼并压缩，否则只沉淀用户显式要求记住的内容。
   const userMemoryConfig = config.userMemory ?? {};
   const userMemoryDistiller = new UserMemoryDistiller({
@@ -297,12 +307,11 @@ export async function createApplication(config = loadConfig()) {
   }
 
   async function currentHealth() {
-    const [models, themes, skills, localIndicatorCount, localIndicatorTypes, counts] = await Promise.all([
+    const [models, themes, skills, localIndicatorCount, counts] = await Promise.all([
       database.modelRepository.listModelsAsync(),
       listThemesAsync(),
       listSkillsAsync(),
       database.localIndicators.countAsync(),
-      database.localIndicators.listTypesAsync(),
       countRowsManyAsync([
         'app_users', 'themes', 'conversations', 'chat_sessions', 'chat_messages', 'workspaces',
         'workspace_artifacts', 'artifact_versions', 'audit_logs', 'query_plans', 'qa_feedback',
@@ -355,7 +364,6 @@ export async function createApplication(config = loadConfig()) {
         users: counts.app_users,
         themes: counts.themes,
         indicators: localIndicatorCount,
-        indicatorTypes: localIndicatorTypes.length,
         localIndicators: localIndicatorCount,
         conversations: counts.conversations,
         chatSessions: counts.chat_sessions,
@@ -380,6 +388,7 @@ export async function createApplication(config = loadConfig()) {
 
   return {
     config,
+    scheduledTasks,
     database,
     harness,
     memory,
@@ -401,6 +410,26 @@ export async function createApplication(config = loadConfig()) {
     indicatorService,
     harnessFactory,
     codexRuntimePool,
+    getCodexSettings: async () => {
+      const record = await (database.getPlatformSettingAsync
+        ? database.getPlatformSettingAsync('agentRuntime.codex', null)
+        : Promise.resolve(database.getPlatformSetting('agentRuntime.codex', null)));
+      const stored = record?.value && typeof record.value === 'object' ? record.value : {};
+      return { webSearchEnabled: typeof stored.webSearchEnabled === 'boolean'
+        ? stored.webSearchEnabled : codexConfig.webSearchEnabled === true };
+    },
+    updateCodexSettings: async ({ webSearchEnabled }) => {
+      const current = await (database.getPlatformSettingAsync
+        ? database.getPlatformSettingAsync('agentRuntime.codex', null)
+        : Promise.resolve(database.getPlatformSetting('agentRuntime.codex', null)));
+      const prior = current?.value && typeof current.value === 'object' ? current.value : {};
+      const next = { ...prior, webSearchEnabled: webSearchEnabled === true };
+      await (database.savePlatformSettingAsync
+        ? database.savePlatformSettingAsync('agentRuntime.codex', next)
+        : Promise.resolve(database.savePlatformSetting('agentRuntime.codex', next)));
+      codexRuntimePool.setWebSearchEnabled(next.webSearchEnabled);
+      return { webSearchEnabled: next.webSearchEnabled };
+    },
     sessionLock,
     computeModeRouter,
     agent,

@@ -11,7 +11,7 @@ export function registerBootstrapRoute(table) {
       const user = await getRequestUser(request, database);
       const canManage = user.role === 'ADMIN';
       const [themes, preferences, managedThemes, skills, datasetOptions, businessDatasets,
-        dataSources, models, health, indicatorTypes] = await Promise.all([
+        dataSources, models, health] = await Promise.all([
         agent.getThemesForUserAsync(user.id),
         database.isAsyncPlatformStore
           ? database.getUserPreferencesAsync(user.id) : database.getUserPreferences(user.id),
@@ -25,7 +25,6 @@ export function registerBootstrapRoute(table) {
         user.role === 'ADMIN' ? database.dataSourceRepository.listDataSourcesAsync() : Promise.resolve([]),
         user.role === 'ADMIN' ? database.modelRepository.listModelsAsync() : Promise.resolve([]),
         application.currentHealth(),
-        !canManage ? Promise.resolve([]) : database.localIndicators.listTypesAsync(),
       ]);
       sendJson(response, 200, {
         currentUser: user,
@@ -38,7 +37,6 @@ export function registerBootstrapRoute(table) {
         businessDatasets,
         dataSources,
         models: models.map(toPublicModel),
-        indicatorTypes,
         health,
         compute: health.compute,
       });

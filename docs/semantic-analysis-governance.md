@@ -10,17 +10,16 @@
 
 ## 登记正式指标
 
-管理员通过现有本地指标保存接口 POST /api/local-indicators 或 PUT /api/local-indicators/:indicatorId 写入 raw.semanticDefinition。旧记录保留，不会在启动时自动改写。
+管理员通过指标语义页面创建定义。当前唯一接受的格式为 `raw.semanticDefinition.schemaVersion = 1`：单数据集、单度量、字段/粒度/时间字段/可用维度均显式绑定。未绑定定义、旧版结构和派生公式结构不会出现在可用指标目录，也不能进入问数执行。旧数据库行不自动删除或迁移。
 
 示例仅说明结构，datasetId、字段、粒度和口径必须替换为真实业务定义：
 
 ```json
 {
   "name": "含税销售额",
-  "bizName": "taxed_sales",
-  "businessCaliber": "排除作废订单的含税销售额",
   "raw": {
     "semanticDefinition": {
+      "schemaVersion": 1,
       "datasetId": 1,
       "aliases": ["业绩", "收入"],
       "grain": ["order_line_id"],
@@ -37,32 +36,15 @@
 }
 ```
 
-派生指标在 metrics 中登记基础度量，并用 formula 声明表达式树。例如毛利率使用已聚合的毛利额除以销售额，不能平均明细毛利率：
+固定过滤、允许维度和时间字段进入执行约束。不同定义引用同一字段且不能唯一裁决时阻断，不静默选择。定义内容产生稳定版本哈希，指标 ID、版本、字段及聚合进入 semanticBinding，随契约、查询指纹和工作区快照保存。执行前检查语义及权限是否变化；发生变化需要重新编译或发起查询。
 
-```json
-{
-  "metrics": [
-    {"field": "gross_profit", "aggregator": "SUM", "unit": "元"},
-    {"field": "sales_amount", "aggregator": "SUM", "unit": "元"}
-  ],
-  "outputFormat": "PERCENT",
-  "formula": {
-    "op": "DIVIDE",
-    "left": {"field": "gross_profit", "aggregator": "SUM"},
-    "right": {"field": "sales_amount", "aggregator": "SUM"}
-  }
-}
-```
-
-公式支持 ADD、SUBTRACT、MULTIPLY、DIVIDE。固定过滤、允许维度和时间字段进入执行约束。不同定义引用同一字段且不能唯一裁决时阻断，不静默选择。正式指标内容产生稳定版本哈希，指标 ID、版本、字段及聚合进入 semanticBinding，随契约、查询指纹和工作区快照保存。执行前检查语义及权限是否变化；发生变化需要重新编译或发起查询。
-
-没有 semanticDefinition 的旧指标仅作为描述性目录；数据集字段仍可按已登记聚合查询，标记为 DATASET_DEFINED，不自动宣称正式认证。完成迁移的主题可以设置：
+问数仍可使用数据集字段定义查询，但不把旧指标记录或其历史指标/维度数组作为语义证据。主题可要求所有指标必须有当前版本的正式绑定：
 
 ```json
 {"semanticPolicy":{"policies":{"requireGovernedMetrics":true}}}
 ```
 
-此时未绑定正式指标的查询会被拒绝。默认保留旧数据集查询能力，避免把尚未建设的目录误当成已治理指标。当前正式定义通过保存接口登记；页面尚无专门的公式治理编辑器。
+此时没有当前版本指标绑定的查询会被拒绝。指标语义页面只维护当前定义，不提供旧类型、业务口径或派生公式的编辑兼容层。
 
 grain 是业务负责人声明的行粒度。代码不通过字段名证明主键唯一、连接不膨胀或财务对账正确；投产前仍需在真实数据上核验粒度、空值、去重规则和公式，与独立记录对账。
 

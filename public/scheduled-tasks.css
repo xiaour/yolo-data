@@ -1,0 +1,28 @@
+.scheduled-heading, .scheduled-row, .scheduled-toolbar, .scheduled-pagination {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.scheduled-heading h2, .scheduled-compose h3 { margin: 0 0 8px; }
+.scheduled-heading p, .scheduled-question { margin: 6px 0; color: #64748b; }
+.scheduled-compose, .scheduled-editor { padding: 24px; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; background: var(--surface, #fff); }
+.scheduled-compose { display: grid; gap: 12px; }
+.scheduled-compose .form-field { max-width: 360px; }
+.scheduled-editor { padding-bottom: 90px; min-height: calc(100dvh - 92px); }
+.scheduled-editor .form-grid { margin-top: 24px; }
+.scheduled-weekdays, .scheduled-task-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.scheduled-weekdays label { display: flex; align-items: center; gap: 5px; padding: 8px 10px; background: #f8fafc; border-radius: 6px; }
+.scheduled-enabled { display: flex; gap: 8px; align-items: center; }
+.scheduled-editor-actions { position: fixed; bottom: 0; display: flex; justify-content: flex-end; gap: 10px; padding: 16px 24px; background: #fff; border: 1px solid #e2e8f0; border-bottom: 0; border-radius: 12px 12px 0 0; z-index: 20; }
+.scheduled-notice { padding: 12px; background: #fff7ed; border-radius: 8px; color: #9a3412; }
+.scheduled-form-error { color: #b91c1c; white-space: pre-wrap; }
+.scheduled-question { max-width: 340px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.scheduled-pagination { justify-content: flex-end; padding: 16px 0; }
+.scheduled-toolbar { margin-bottom: 16px; }
+.scheduled-toolbar form { display: flex; gap: 8px; }
+.scheduled-runs article { padding: 16px 0; border-bottom: 1px solid #e2e8f0; }
+.scheduled-run-summary { max-height: 360px; overflow: auto; overflow-wrap: anywhere; padding: 12px; background: #f8fafc; margin: 12px 0; }
+@media (max-width: 760px) {
+  .scheduled-heading, .scheduled-row, .scheduled-toolbar { flex-wrap: wrap; }
+  .scheduled-editor, .scheduled-compose { padding: 16px; }
+  .scheduled-editor { padding-bottom: 160px; }
+  .scheduled-editor-actions { padding: 12px 16px; }
+}

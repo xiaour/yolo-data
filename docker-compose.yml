@@ -24,6 +24,7 @@ services:
       # Codex CLI is included in the image and enabled by default.
       CODEX_RUNTIME_ENABLED: ${CODEX_RUNTIME_ENABLED:-true}
       CODEX_COMMAND: /app/node_modules/.bin/codex
+      CODEX_WEB_SEARCH_ENABLED: ${CODEX_WEB_SEARCH_ENABLED:-false}
       CODEX_PROVIDER: ${CODEX_PROVIDER:-ollama}
       CODEX_PROVIDER_BASE_URL: ${CODEX_PROVIDER_BASE_URL:-}
       CODEX_PROVIDER_API_KEY: ${CODEX_PROVIDER_API_KEY:-}

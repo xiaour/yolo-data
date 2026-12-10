@@ -11,14 +11,27 @@ export async function resolveSemanticFastPathCandidate({
   theme,
   datasets = [],
   preferredDatasetId = null,
+  indicators = [],
   loadDatasetFields,
   now = new Date(),
 } = {}) {
+  const matchedDefinitions = (indicators ?? []).filter(indicator => {
+    const spec = indicator.raw?.semanticDefinition;
+    return spec?.schemaVersion === 1 && [indicator.name, ...(spec?.aliases ?? [])]
+      .filter(Boolean).some(alias => String(question ?? '').toLowerCase().includes(String(alias).toLowerCase()));
+  });
+  const governedDatasetIds = new Set(matchedDefinitions.map(item => Number(item.raw.semanticDefinition.datasetId)));
+  if (governedDatasetIds.size > 1) return { candidate: null, ambiguous: true,
+    eligibleDatasetIds: [...governedDatasetIds], errors: [] };
+  const governedDatasetId = governedDatasetIds.size === 1 ? [...governedDatasetIds][0] : null;
   const preferred = datasets.find((dataset) => (
     preferredDatasetId != null
     && String(dataset.id) === String(preferredDatasetId)
   ));
-  const candidatesToCheck = preferred ? [preferred] : datasets;
+  const governedDataset = governedDatasetId === null ? null
+    : datasets.find(dataset => Number(dataset.id) === governedDatasetId);
+  const candidatesToCheck = governedDataset ? [governedDataset] : governedDatasetId !== null
+    ? [] : preferred ? [preferred] : datasets;
   const eligible = [];
   const errors = [];
 
@@ -29,6 +42,8 @@ export async function resolveSemanticFastPathCandidate({
         question,
         theme,
         datasetFields,
+        dataset,
+        indicators,
         now,
       });
       if (fastPath.eligible) eligible.push({ dataset, fastPath });

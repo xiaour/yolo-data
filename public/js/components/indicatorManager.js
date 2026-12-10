@@ -9,25 +9,21 @@ export function openIndicatorDetail({
     wide: true,
     body: `
       <div class="detail-grid">
-        <div class="detail-item"><span>指标编码</span><strong class="mono">${escapeHtml(indicator.bizName ?? indicator.id)}</strong></div>
-        <div class="detail-item"><span>指标类型 / 层级</span><strong>${escapeHtml(indicator.typeName ?? '-')} · ${escapeHtml(indicator.indicatorLevel ?? '-')}</strong></div>
-        <div class="detail-item"><span>负责人 / 部门</span><strong>${escapeHtml(indicator.owner ?? '-')} / ${escapeHtml(indicator.department ?? '-')}</strong></div>
         <div class="detail-item"><span>关联模型</span><strong>${escapeHtml((indicator.models ?? []).map((model) => model.modelName).join('、') || '-')}</strong></div>
-        <div class="detail-item span-2"><span>业务口径</span><p>${escapeHtml(indicator.businessCaliber ?? '-')}</p></div>
         <div class="detail-item span-2"><span>指标说明</span><p>${escapeHtml(indicator.description ?? '-')}</p></div>
       </div>
       <div class="section-head" style="margin-top:22px"><div><h3>指标与维度</h3><p>智能体只允许使用下列语义字段。</p></div></div>
       <div class="data-table-wrap">
         <table class="data-table">
-          <thead><tr><th>指标业务名</th><th>指标名称</th><th>所属模型</th></tr></thead>
+          <thead><tr><th>指标名称</th><th>度量字段</th><th>聚合方式</th></tr></thead>
           <tbody>
-            ${(detail.metrics ?? []).map((metric) => `<tr><td class="mono">${escapeHtml(metric.metricBizName ?? metric.bizName)}</td><td>${escapeHtml(metric.metricName ?? metric.name)}</td><td>${escapeHtml(metric.modelName ?? '-')}</td></tr>`).join('') || '<tr><td colspan="3">无</td></tr>'}
+            ${(detail.metrics ?? []).map((metric) => `<tr><td>${escapeHtml(metric.metricName ?? metric.name)}</td><td class="mono">${escapeHtml(metric.metricBizName ?? metric.field ?? '-')}</td><td>${escapeHtml(metric.aggregator ?? '-')}</td></tr>`).join('') || '<tr><td colspan="3">无</td></tr>'}
           </tbody>
         </table>
       </div>
       <div class="section-head" style="margin-top:22px"><div><h3>可用维度</h3></div></div>
       <div class="check-grid">
-        ${(detail.dimensions ?? indicator.dimensions ?? []).map((dimension) => `<div class="check-item"><span class="mono">${escapeHtml(dimension.dimensionBizName ?? dimension.bizName)}</span><span>${escapeHtml(dimension.dimensionName ?? dimension.name)}</span></div>`).join('') || '<div class="muted">无</div>'}
+        ${(detail.dimensions ?? indicator.dimensions ?? []).map((dimension) => `<div class="check-item"><span>${escapeHtml(dimension.dimensionName ?? dimension.name)}</span></div>`).join('') || '<div class="muted">无</div>'}
       </div>
     `,
   });
@@ -56,8 +52,7 @@ export function openIndicatorManager({
     wide: true,
     body: `
       <div class="indicator-manage-head">
-        <div><strong>${escapeHtml(indicator.name)}</strong><small class="mono">${escapeHtml(indicator.bizName ?? indicator.id)}</small></div>
-        <span class="tag tag-blue">${escapeHtml(indicator.typeName ?? indicator.indicatorLevel ?? '指标')}</span>
+        <div><strong>${escapeHtml(indicator.name)}</strong></div>
       </div>
       <div class="form-field" style="margin-top:16px">
         <label>挂载主题</label>

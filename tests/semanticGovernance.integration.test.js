@@ -21,9 +21,9 @@ async function applicationFixture(t) {
   await app.init();
   const user = app.database.getUserByUsername('east_manager');
   const theme = app.database.listThemes().find(item => item.name === '经营总览');
-  const indicator = await app.database.localIndicators.save({ name: '营业额', bizName: 'revenue',
-    raw: { semanticDefinition: { datasetId: app.testDataset.id, grain: ['date', 'region', 'channel'],
-      timeField: 'date', metrics: [{ field: 'sales_amount', aggregator: 'SUM', unit: '元' }],
+  const indicator = await app.database.localIndicators.save({ name: '营业额',
+    raw: { semanticDefinition: { schemaVersion: 1, datasetId: app.testDataset.id, grain: ['date', 'region', 'channel'],
+      timeField: 'date', allowedDimensions: ['region', 'channel'], metrics: [{ field: 'sales_amount', aggregator: 'SUM', unit: '元' }],
       fixedFilters: [{ field: 'channel', operator: '=', value: '线上' }] } } });
   return { app, user, theme, indicator };
 }
@@ -33,12 +33,15 @@ test('governed metric identity and mandatory scope survive Agent SQL, snapshot a
   let compiled;
   app.agent.harnessFactory = { forTheme: () => ({ mode: 'test', model: 'test', capabilities: {},
     run: async ({ executeTool }) => {
-      await executeTool('get_business_dataset_definition', { datasetId: app.testDataset.id });
+      const definition = await executeTool('get_business_dataset_definition', { datasetId: app.testDataset.id });
+      assert.deepEqual(definition.governedMetricDimensions[0].dimensions.map(item => item.field), ['region', 'channel']);
       compiled = await executeTool('compile_query_contract', { sourceType: 'BUSINESS_DATASET', datasetId: app.testDataset.id,
         conditions: [{ id: 'm', sourceText: '营业额', kind: 'METRIC', status: 'RESOLVED' }],
         // The governed policy supplies the exact field and aggregation.
-        metricFields: [], dimensionFields: [], filterFields: [] });
+        metricFields: [{ field: 'order_count', sourceText: '营业额', aggregator: 'SUM', conditionIds: ['m'] }],
+        dimensionFields: [], filterFields: [] });
       assert.equal(compiled.valid, true, JSON.stringify(compiled.issues));
+      assert.deepEqual(compiled.normalized.metrics, ['sales_amount'], 'the registered indicator must override a model-proposed neighboring field');
       await executeTool('execute_query_contract', { contractId: compiled.contractId });
       return { content: 'untrusted model text', trace: [] };
     } }) };
@@ -74,6 +77,53 @@ test('editing the governed formula after compilation prevents stale execution', 
   await app.agent.answer({ userId: user.id, themeId: theme.id, question: '营业额' });
   assert.equal(blocked, true);
   assert.equal(app.testStatements.length, 0);
+});
+
+test('question planning may group by multiple dimensions from the governed metric allowlist', async t => {
+  const { app, user, theme } = await applicationFixture(t);
+  let compiled;
+  app.agent.harnessFactory = { forTheme: () => ({ mode: 'test', model: 'test', capabilities: {},
+    run: async ({ executeTool }) => {
+      await executeTool('get_business_dataset_definition', { datasetId: app.testDataset.id });
+      compiled = await executeTool('compile_query_contract', { sourceType: 'BUSINESS_DATASET', datasetId: app.testDataset.id,
+        conditions: [
+          { id: 'm', sourceText: '营业额', kind: 'METRIC', status: 'RESOLVED' },
+          { id: 'd-region', sourceText: '区域', kind: 'DIMENSION', status: 'RESOLVED' },
+          { id: 'd-channel', sourceText: '渠道', kind: 'DIMENSION', status: 'RESOLVED' },
+        ], metricFields: [],
+        dimensionFields: [
+          { field: 'region', sourceText: '区域', conditionIds: ['d-region'] },
+          { field: 'channel', sourceText: '渠道', conditionIds: ['d-channel'] },
+        ], filterFields: [] });
+      assert.equal(compiled.valid, true, JSON.stringify(compiled.issues));
+      assert.deepEqual(compiled.normalized.dimensions, ['region', 'channel']);
+      await executeTool('execute_query_contract', { contractId: compiled.contractId });
+      return { content: '', trace: [] };
+    } }) };
+  await app.agent.answer({ userId: user.id, themeId: theme.id, question: '按区域和渠道拆分营业额' });
+  assert.deepEqual(compiled.normalized.dimensions, ['region', 'channel']);
+});
+
+test('query contract gate rejects a dimension outside the governed metric allowlist', async t => {
+  const { app, user, theme, indicator } = await applicationFixture(t);
+  await app.database.localIndicators.save({ ...indicator, raw: { ...indicator.raw, semanticDefinition: {
+    ...indicator.raw.semanticDefinition, allowedDimensions: ['date', 'region'],
+  } } }, indicator.id);
+  let compiled;
+  app.agent.harnessFactory = { forTheme: () => ({ mode: 'test', model: 'test', capabilities: {},
+    run: async ({ executeTool }) => {
+      await executeTool('get_business_dataset_definition', { datasetId: app.testDataset.id });
+      compiled = await executeTool('compile_query_contract', { sourceType: 'BUSINESS_DATASET', datasetId: app.testDataset.id,
+        conditions: [
+          { id: 'm', sourceText: '营业额', kind: 'METRIC', status: 'RESOLVED' },
+          { id: 'd', sourceText: '渠道', kind: 'DIMENSION', status: 'RESOLVED' },
+        ], metricFields: [], dimensionFields: [{ field: 'channel', sourceText: '渠道', conditionIds: ['d'] }], filterFields: [] });
+      assert.equal(compiled.valid, false);
+      assert.ok(compiled.issues.some(issue => issue.code === 'METRIC_DIMENSION_CONFLICT'));
+      return { content: '需要确认允许的分析维度。', trace: [] };
+    } }) };
+  await app.agent.answer({ userId: user.id, themeId: theme.id, question: '按渠道拆分营业额' });
+  assert.ok(compiled.issues.some(issue => issue.code === 'METRIC_DIMENSION_CONFLICT'));
 });
 
 test('a fabricated generated report is quarantined and cannot be downloaded', async t => {
