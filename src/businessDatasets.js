@@ -612,7 +612,11 @@ export class BusinessDatasetService {
       throw new Error('dataset not found');
     }
     const fields = await this.getDatasetFieldsAsync(dataset.id, true);
-    return buildDatasetQuery(dataset, fields, request, { probeLimit });
+    return this.buildQueryFromMetadata(dataset, fields, request, { probeLimit });
+  }
+
+  buildQueryFromMetadata(dataset, fields, request, options = {}) {
+    return buildDatasetQuery(dataset, fields, request, options);
   }
 
   async executeQuery({

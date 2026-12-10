@@ -3,6 +3,7 @@ import { classifyAnalysisSemantics } from './analysisSemantics.js';
 import { extractTemporalMentions } from './timeSemantics.js';
 import { inferAnalysisMode } from './queryIntent.js';
 import { matchPromptMetric, metricFieldId } from './fastPathMetricMatch.js';
+import { governedSemanticPolicy } from './metricSemantics.js';
 
 const NON_FAST_CATEGORIES = new Set([
   'TIME_GRAIN',
@@ -21,6 +22,8 @@ export function buildSemanticFastPathDraft({
   question,
   theme,
   datasetFields = [],
+  dataset = null,
+  indicators = [],
   now = new Date(),
 } = {}) {
   const text = String(question ?? '').trim();
@@ -32,9 +35,13 @@ export function buildSemanticFastPathDraft({
     };
   }
 
+  const effectiveTheme = dataset
+    ? governedSemanticPolicy(theme, indicators, dataset, datasetFields)
+    : theme;
+
   const policyApplication = applySemanticPolicy({
     question: text,
-    policy: theme.semanticPolicy,
+    policy: effectiveTheme.semanticPolicy,
     draft: {},
   });
   const metricMatches = (policyApplication.matches ?? [])
@@ -49,7 +56,7 @@ export function buildSemanticFastPathDraft({
   }
 
   if (metricMatches.length === 0) {
-    const resolved = matchPromptMetric(text, theme, datasetFields);
+    const resolved = matchPromptMetric(text, effectiveTheme, datasetFields);
     if (!resolved) {
       return {
         eligible: false,

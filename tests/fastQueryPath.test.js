@@ -262,3 +262,21 @@ test('prompt metric synonym does not auto-select when multiple datasets match', 
   assert.equal(result.candidate, null);
   assert.equal(result.ambiguous, true);
 });
+
+test('registered atomic indicator field mapping and aliases are used in fast-path planning', async () => {
+  const dataset = { id: 8 };
+  const fields = [
+    { fieldName: 'day', displayName: '日期', role: 'TIME', aggregator: 'NONE' },
+    { fieldName: 'amount', displayName: '收入金额', role: 'METRIC', aggregator: 'SUM' },
+    { fieldName: 'neighbor', displayName: '其他金额', role: 'METRIC', aggregator: 'SUM' },
+  ];
+  const indicators = [{ id: 'local:income', name: '收入指标', bizName: 'income', indicatorLevel: 'ATOMIC',
+    raw: { semanticDefinition: { schemaVersion: 1, datasetId: 8, grain: ['day'], timeField: 'day', allowedDimensions: [],
+      aliases: ['业绩'], metrics: [{ field: 'amount', aggregator: 'SUM', unit: '元' }] } } }];
+  const result = await resolveSemanticFastPathCandidate({ question: '上个月业绩是多少',
+    theme: { systemPrompt: '', semanticPolicy: {} }, datasets: [{ id: 7 }, dataset], preferredDatasetId: 7, indicators,
+    loadDatasetFields: async () => fields, now: new Date('2026-10-23T03:00:00Z') });
+  assert.equal(result.candidate.dataset.id, 8, 'the governed metric dataset overrides the theme primary dataset');
+  assert.equal(result.candidate.fastPath.draft.metricFields[0].field, 'amount');
+  assert.equal(result.candidate.fastPath.draft.metricFields[0].aggregator, 'SUM');
+});

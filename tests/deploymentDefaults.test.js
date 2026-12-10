@@ -26,6 +26,7 @@ test('Codex runtime is enabled by default and can be explicitly disabled', () =>
   const enabled = loadConfig({});
   const disabled = loadConfig({ CODEX_RUNTIME_ENABLED: 'false' });
   assert.equal(enabled.agentRuntime.codex.enabled, true);
+  assert.equal(enabled.agentRuntime.codex.webSearchEnabled, false);
   assert.equal(disabled.agentRuntime.codex.enabled, false);
   assert.equal(enabled.agentRuntime.codex.provider, 'ollama');
   assert.equal(enabled.agentRuntime.codex.model, 'gpt-oss:20b');
@@ -64,7 +65,7 @@ test('Docker acceptance environment overrides packaged database and demo setting
     const args = dockerEnvironmentArgs(password);
     const target = Object.fromEntries(args.filter((_, index) => index % 2 === 1)
       .map(value => { const index = value.indexOf('='); return [value.slice(0, index), value.slice(index + 1)]; }));
-    applyConfigFile({ filePath: new URL('../yolo-conf.yaml', import.meta.url), target });
+    applyConfigFile({ filePath: fileURLToPath(new URL('../yolo-conf.yaml', import.meta.url)), target });
     const config = loadConfig(target);
     assert.equal(config.platformDatabase.backend, 'sqlite');
     assert.equal(config.platformDatabase.path, '/app/data/platform.db');

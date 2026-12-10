@@ -15,13 +15,17 @@ export function buildCodexRuntime({
   providerBaseUrl = '',
   providerApiKey = '',
   wireApi = 'responses',
+  webSearchEnabled = false,
   args = null,
   env = process.env,
 } = {}) {
-  if (Array.isArray(args) && args.length > 0) return { args, env };
+  if (Array.isArray(args) && args.length > 0) {
+    return { args: [...args, ...configArg('web_search', webSearchEnabled ? 'live' : 'disabled')], env };
+  }
   const normalizedProvider = String(provider ?? 'ollama').trim().toLowerCase() || 'ollama';
   const runtimeArgs = ['app-server', '--stdio'];
   const runtimeEnv = { ...env };
+  runtimeArgs.push(...configArg('web_search', webSearchEnabled ? 'live' : 'disabled'));
   if (['ollama', 'lmstudio'].includes(normalizedProvider)) {
     runtimeArgs.push(...configArg('model_provider', normalizedProvider));
     return { args: runtimeArgs, env: runtimeEnv };
@@ -89,6 +93,7 @@ export class CodexAppServerHarness {
     providerBaseUrl = '',
     providerApiKey = '',
     wireApi = 'responses',
+    webSearchEnabled = false,
     effort = 'high',
     timeoutMs = 300_000,
     cwd = process.cwd(),
@@ -99,6 +104,7 @@ export class CodexAppServerHarness {
     this.enabled = Boolean(enabled);
     this.model = String(model ?? '').trim();
     this.effort = String(effort ?? 'high').trim() || 'high';
+    this.webSearchEnabled = Boolean(webSearchEnabled);
     this.timeoutMs = Math.max(1_000, Number(timeoutMs) || 300_000);
     this.cwd = cwd;
     this.mode = 'codex';
@@ -111,9 +117,7 @@ export class CodexAppServerHarness {
       || (this.providerId === 'custom' && Boolean(this.providerBaseUrl) && Boolean(this.model))
       || this.providerId === 'openai';
     this.capabilities = { toolCalling: true, multiTurn: true, skills: true, streaming: true };
-    const runtime = buildCodexRuntime({
-      provider, providerBaseUrl, providerApiKey, wireApi, args, env,
-    });
+    const runtime = buildCodexRuntime({ provider, providerBaseUrl, providerApiKey, wireApi, webSearchEnabled, args, env });
     this.client = client ?? new CodexAppServerClient({
       command, args: runtime.args, cwd, env: runtime.env,
     });
@@ -180,7 +184,9 @@ export class CodexAppServerHarness {
             'If thread history conflicts with the current ContextEnvelope, follow the ContextEnvelope.',
             'Fast-runtime turns that occurred between Codex turns are included in the ContextEnvelope and must be treated as canonical conversation history.',
             'Use only the dynamic tools supplied by YOLO Data for data access and analysis.',
-            'Do not use shell commands, file changes, web search, direct database access, or unlisted tools.',
+            this.webSearchEnabled
+              ? 'Open WebSearch is enabled by a platform administrator. Use it only when the question needs current public-web information; never use it for YOLO business data or to bypass the provided tools.'
+              : 'Do not use shell commands, file changes, web search, direct database access, or unlisted tools.',
             'All numerical claims must come from successful YOLO tool results.',
             'Never reveal private reasoning. Return only the final user-facing answer and tool-backed conclusions.',
           ].join('\n'),
@@ -282,6 +288,16 @@ export class CodexRuntimePool {
   close() {
     for (const harness of this.cache.values()) harness.close();
     this.cache.clear();
+  }
+
+  setWebSearchEnabled(enabled) {
+    const next = Boolean(enabled);
+    if (next === Boolean(this.baseConfig.webSearchEnabled)) return false;
+    this.baseConfig.webSearchEnabled = next;
+    // The setting is process-start configuration. Restart cached app-server
+    // processes so old processes cannot retain a previously granted search tool.
+    this.close();
+    return true;
   }
 }
 

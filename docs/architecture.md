@@ -88,7 +88,7 @@ YOLO 是面向企业经营分析场景的智能问数平台，核心目标不是
 
 | 外部系统 | 用途 | 接入方式 |
 | --- | --- | --- |
-| 本地指标目录 | 指标类型、指标目录、指标详情、指标聚合查询 | `src/indicatorService.js` |
+| 指标语义目录 | schemaVersion=1 的单数据集/单度量绑定、字段与维度授权 | `src/indicatorService.js` |
 | DeepSeek 或兼容模型 | 工具调用、语义理解、回答表达 | `src/harness.js` |
 | Doris/MySQL 兼容库 | 业务数据集明细和宽表查询 | `src/businessDatasets.js` |
 | 本地文件系统 | SQLite 数据库、密钥文件、静态资源 | `src/config.js` |

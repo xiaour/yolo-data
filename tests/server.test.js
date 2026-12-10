@@ -201,9 +201,11 @@ test('system settings and health report the persisted local catalog count', asyn
       assert.equal(response.status, 200);
       return response.json();
     };
-    assert.deepEqual(await readSettings(), { localIndicatorCount: 0 });
-    const indicator = await application.database.localIndicators.save({ name: '销售额', bizName: 'sales_amount' });
-    assert.deepEqual(await readSettings(), { localIndicatorCount: 1 });
+    assert.deepEqual(await readSettings(), { localIndicatorCount: 0, codex: { webSearchEnabled: false } });
+    const indicator = await application.database.localIndicators.save({ name: '销售额',
+      raw: { semanticDefinition: { schemaVersion: 1, datasetId: 1, timeField: 'day', grain: ['id'],
+        allowedDimensions: [], metrics: [{ field: 'amount', aggregator: 'SUM' }] } } });
+    assert.deepEqual(await readSettings(), { localIndicatorCount: 1, codex: { webSearchEnabled: false } });
     const health = await (await fetch(`${baseUrl}/api/health`)).json();
     assert.equal(health.source.mode, 'local');
     assert.equal(health.source.localIndicatorManagement, true);
@@ -213,7 +215,7 @@ test('system settings and health report the persisted local catalog count', asyn
     assert.equal(catalog.localMode, true);
     assert.deepEqual(catalog.items.map((item) => item.id), [indicator.id]);
     await application.database.localIndicators.deleteAsync(indicator.id);
-    assert.deepEqual(await readSettings(), { localIndicatorCount: 0 });
+    assert.deepEqual(await readSettings(), { localIndicatorCount: 0, codex: { webSearchEnabled: false } });
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await application.database.closeAsync();

@@ -408,9 +408,9 @@ async function loadPermissionEditor() {
     <input class="field permission-search" id="permissionIndicatorSearch" placeholder="搜索指标白名单" />
     <div class="check-grid" id="permissionIndicatorGrid">
       ${indicators.map((indicator) => `
-        <label class="check-item" data-permission-search="${escapeAttr(`${indicator.name} ${indicator.bizName} ${indicator.typeName ?? ''}`).toLowerCase()}">
+        <label class="check-item" data-permission-search="${escapeAttr(indicator.name).toLowerCase()}">
           <input type="checkbox" name="indicatorGrant" value="${escapeAttr(indicator.id)}"${indicatorGrantMap.has(String(indicator.id)) ? ' checked' : ''} />
-          <span>${escapeHtml(indicator.name)}<small class="muted"> ${escapeHtml(indicator.typeName ?? '')}</small></span>
+          <span>${escapeHtml(indicator.name)}</span>
         </label>
       `).join('') || '<div class="muted">指标平台暂无可用指标</div>'}
     </div>

@@ -111,6 +111,7 @@ export function loadConfig(env = process.env) {
         : 'auto',
       codex: {
         enabled: String(env.CODEX_RUNTIME_ENABLED ?? 'true').toLowerCase() !== 'false',
+        webSearchEnabled: String(env.CODEX_WEB_SEARCH_ENABLED ?? 'false').toLowerCase() === 'true',
         command: String(env.CODEX_COMMAND ?? '').trim()
           || projectCodexBin(),
         provider: codexProvider,
@@ -158,6 +159,12 @@ export function loadConfig(env = process.env) {
     skillDirectories,
     datasourceSecretKey: String(env.DATASOURCE_SECRET_KEY ?? '').trim(),
     datasourceSecretKeyPath: path.resolve(projectRoot, 'data', '.datasource-key'),
+    scheduledTasks: {
+      enabled: String(env.SCHEDULED_TASKS_ENABLED ?? 'true').toLowerCase() !== 'false',
+      pollMs: Math.max(1000, readInt(env.SCHEDULED_TASKS_POLL_MS, 15000)),
+      concurrency: Math.max(1, Math.min(8, readInt(env.SCHEDULED_TASKS_CONCURRENCY, 2))),
+      timeoutMs: Math.max(10000, Math.min(3600000, readInt(env.SCHEDULED_TASKS_TIMEOUT_MS, 600000))),
+    },
     bootstrapDatasource: resolveBootstrapDatasourceConfig(env),
   };
 }

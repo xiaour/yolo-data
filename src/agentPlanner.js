@@ -36,7 +36,7 @@ export function buildSystemPrompt({
   conversationDirectives = [],
 }) {
   const indicatorLines = indicators.map((indicator) => (
-    `- ${indicator.name} (${indicator.id}): ${indicator.description || indicator.businessCaliber || '无补充说明'}`
+    `- ${indicator.name} (${indicator.id}): ${indicator.description || '无补充说明'}${indicator.raw?.semanticDefinition ? `；别名=${indicator.raw.semanticDefinition.aliases?.join('、') || '-'}；物理绑定 dataset=${indicator.raw.semanticDefinition.datasetId}, field=${indicator.raw.semanticDefinition.metrics?.map(item => `${item.field} ${item.aggregator}`).join('、') || '待配置'}, time=${indicator.raw.semanticDefinition.timeField || '待配置'}, dimensions=${indicator.raw.semanticDefinition.allowedDimensions?.join('、') || '未开放'}` : '；无已确认物理绑定，仅作业务描述，不得据此猜字段'}`
   )).join('\n');
   const rowPolicyLines = scope.rowPolicies.map((policy) => (
     `- ${policy.dimension} ${policy.operator} ${JSON.stringify(policy.values)}`
@@ -95,7 +95,7 @@ export function buildSystemPrompt({
 1. 你只能先调用 compile_query_contract 提交条件账本，再调用 execute_query_contract 执行。
 2. conditions 必须逐条覆盖用户问题中的每一个有效片段；conditions、metricFields、dimensionFields、filterFields 和 timeWindows 的 sourceText 都必须是用户问题中的连续原文。
 3. 指标、维度、过滤、时间、排名、对比、计算要求都必须绑定到 conditionIds；无法唯一映射时标记 UNRESOLVED，禁止猜测执行。
-4. 业务词到枚举值的映射只能在主题提示词、指标业务口径、字段说明或字段默认 values 中找到依据，并在 ruleSource 中引用原文；字段返回 values 时，过滤值必须使用或映射到这些规范枚举值，不得自造枚举值。无法唯一映射时必须停止。
+4. 业务词到枚举值的映射只能在主题提示词、指标定义、字段说明或字段默认 values 中找到依据，并在 ruleSource 中引用原文；字段返回 values 时，过滤值必须使用或映射到这些规范枚举值，不得自造枚举值。无法唯一映射时必须停止。
 5. 多个时间表达必须建立多个 timeWindows；“每个月/每个周/每个季度/每年/每天/按周/按月”等分组表达必须同时提供时间维度和 timeGrain。
 6. 排名前 N 必须提供业务拆解维度；占比等计算需要总体时，先取完整范围计算，再由平台截取前 N。
 7. “整体/全部/全量/不添加过滤”等通用范围词由平台补成 SCOPE 条件并生成 NO_FILTER scopeModifier；涉及“子集占整体的比例”时，必须把该 SCOPE 条件的 id 绑定到分母 metricField，且分母 metricField 不得包含分子过滤条件的 id。
@@ -169,6 +169,8 @@ ${executionContext || '无'}
 1. 指标定义、维度白名单和当前主题提示词是业务规则与业务映射的唯一来源。
 2. 不得使用代码内隐含业务规则、模型经验或历史答案替代当前主题提示词。
 3. 若业务词、枚举映射、分组口径或计算口径无法从上述来源唯一确定，必须停止查询并提示用户补充主题提示词；回复中列出缺少的规则项，不得猜测后返回正式数据。
+4. 指标目录中存在已绑定的可执行指标时，必须使用其登记的数据集、度量字段和聚合方式，不得用字段同义词或邻近字段替代；若指标没有有效物理绑定，只可作为口径说明，不能把它当成可查询字段。编译器将再次强制校验这一约束。
+5. 执行 get_business_dataset_definition 后，必须扫描返回的 governedMetricDimensions。用户指定了一个或多个分组维度时，逐个映射到对应正式指标的 dimensions 清单；只有清单中当前已启用且有显示名的字段才可用于 dimensionFields。允许多个维度同时拆分，不可只选第一个；用户未指定拆分而只问汇总时不要擅自分组。清单为空或请求的维度不在清单中时，必须澄清或说明该指标当前不可按该维度拆解。
 
 当前启用的Skills：
 ${skillLines}

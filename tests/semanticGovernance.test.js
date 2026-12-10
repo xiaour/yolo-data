@@ -5,12 +5,11 @@ import { QueryContractCompiler } from '../src/queryContractCompiler.js';
 import { SemanticCompiler } from '../src/semanticCompiler.js';
 import { applyColumnPolicies } from '../src/permissions.js';
 import { dialectDataset } from './fixtures/dialectDataset.js';
-import { buildDatasetQuery } from '../src/datasetQueryCompiler.js';
-import { normalizeDerivedMetrics } from '../src/derivedMetricNormalize.js';
 import { applyDerivedMetrics } from '../src/derivedMetrics.js';
+import { normalizeDerivedMetrics } from '../src/derivedMetricNormalize.js';
 import { buildQueryContract, stabilizeQueryResult, queryFingerprint } from '../src/queryContract.js';
 import { analyzeResultFacts, buildResultAnalysisText } from '../src/resultAnalyst.js';
-import { assertSemanticVersion, bindMetricSemantics, attachGovernedMetrics, governedSemanticPolicy } from '../src/metricSemantics.js';
+import { assertSemanticVersion, bindMetricSemantics, attachGovernedMetrics, executableAtomicDefinition, governedSemanticPolicy, scanGovernedMetricDimensions } from '../src/metricSemantics.js';
 import { validateLocalIndicator } from '../src/localIndicatorValidation.js';
 import { validateAnalysisEvidence } from '../src/analysisEvidence.js';
 import { validateAnalysisResult } from '../src/analysisContract.js';
@@ -102,17 +101,42 @@ test('aggregation changes are rejected and semantic edits invalidate old contrac
 
 test('governed catalog definitions attach stable ids, override prompt defaults and enforce fixed filters', () => {
   const indicator = { id: 'local:sales', name: '业绩', bizName: 'performance', raw: { semanticDefinition: {
-    datasetId: 1, grain: ['order_id'], timeField: 'day',
+    schemaVersion: 1, datasetId: 1, grain: ['region'], timeField: 'day', allowedDimensions: ['region'],
     metrics: [{ field: 'amount', aggregator: 'SUM', unit: '元' }],
     fixedFilters: [{ field: 'region', operator: '=', value: 'east' }],
   } } };
   assert.doesNotThrow(() => validateLocalIndicator(indicator));
   const metadata = attachGovernedMetrics([indicator], dataset, fields);
   assert.equal(metadata[2].governedMetric.id, 'local:sales');
-  const theme = governedSemanticPolicy({ semanticPolicy: {} }, [indicator], dataset);
+  const theme = governedSemanticPolicy({ semanticPolicy: {} }, [indicator], dataset, fields);
   assert.equal(theme.semanticPolicy.metrics[0].target.field, 'amount');
   assert.equal(theme.semanticPolicy.filters[0].value, 'east');
-  assert.throws(() => validateLocalIndicator({ ...indicator, raw: { semanticDefinition: { datasetId: 1 } } }), /正式指标/);
+  assert.deepEqual(scanGovernedMetricDimensions([indicator], dataset, fields, '按业绩分析'), [{
+    indicatorId: 'local:sales', metric: '业绩', metricField: 'amount', aggregator: 'SUM',
+    dimensions: [{ field: 'region', name: '区域', role: 'DIMENSION', semanticType: 'STRING' }],
+  }]);
+  assert.throws(() => validateLocalIndicator({ ...indicator, raw: { semanticDefinition: { datasetId: 1 } } }), /schemaVersion=1/);
+});
+
+test('invalid, incomplete and derived metric links are never exposed as executable governed metrics', () => {
+  const indicator = { id: 'local:sales', name: '业绩', raw: { semanticDefinition: {
+    schemaVersion: 1, datasetId: 1, grain: ['missing_key'], timeField: 'day', allowedDimensions: [], metrics: [{ field: 'amount', aggregator: 'SUM' }],
+  } } };
+  assert.equal(executableAtomicDefinition(indicator, dataset, fields).eligible, false);
+  assert.equal(attachGovernedMetrics([indicator], dataset, fields)[2].governedMetric, undefined);
+  assert.deepEqual(governedSemanticPolicy({ semanticPolicy: {} }, [indicator], dataset, fields).semanticPolicy.metrics, []);
+  const unsupportedVersion = { ...indicator, raw: { semanticDefinition: {
+    ...indicator.raw.semanticDefinition, schemaVersion: 0, grain: ['region'],
+  } } };
+  assert.equal(executableAtomicDefinition(unsupportedVersion, dataset, fields).reason, 'UNSUPPORTED_DEFINITION_VERSION');
+});
+
+test('conflicting governed metric aliases are rejected instead of selecting the first field', () => {
+  const first = { id: 'local:one', name: '业绩',
+    raw: { semanticDefinition: { schemaVersion: 1, datasetId: 1, grain: ['region'], timeField: 'day', allowedDimensions: ['region'], metrics: [{ field: 'amount', aggregator: 'SUM' }] } } };
+  const second = { id: 'local:two', name: '业绩别名',
+    raw: { semanticDefinition: { schemaVersion: 1, datasetId: 1, grain: ['region'], timeField: 'day', allowedDimensions: ['region'], aliases: ['业绩'], metrics: [{ field: 'margin', aggregator: 'AVG' }] } } };
+  assert.throws(() => governedSemanticPolicy({ semanticPolicy: {} }, [first, second], dataset, fields), { code: 'GOVERNED_METRIC_ALIAS_CONFLICT' });
 });
 
 const source = { id: 'q1', artifactType: 'QUERY_RESULT', sessionId: 7,

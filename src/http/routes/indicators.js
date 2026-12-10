@@ -1,3 +1,5 @@
+import { validateIndicatorDatasetBinding } from '../../indicatorDatasetBinding.js';
+
 export function registerIndicatorRoutes(table) {
   table.add({
     id: 'indicators.themes.replace',
@@ -28,19 +30,6 @@ export function registerIndicatorRoutes(table) {
   });
 
   table.add({
-    id: 'indicators.types',
-    method: 'GET',
-    path: '/api/indicator-types',
-    tags: ['indicators'],
-    summary: '列出指标类型',
-    handler: async (ctx) => {
-      const { response, database, sendJson } = ctx;
-      const indicatorTypes = await database.localIndicators.listTypesAsync();
-      sendJson(response, 200, indicatorTypes);
-    },
-  });
-
-  table.add({
     id: 'indicators.list',
     method: 'GET',
     path: '/api/indicators',
@@ -51,7 +40,6 @@ export function registerIndicatorRoutes(table) {
       const { request, response, url, database, application, agent, getRequestUser, sendJson, parseIntParam } = ctx;
       const user = await getRequestUser(request, database);
       const keyword = url.searchParams.get('keyword') ?? '';
-      const typeId = url.searchParams.get('typeId') ?? '';
       const limit = parseIntParam(url.searchParams.get('limit'), 500);
       {
         const themeId = parseIntParam(url.searchParams.get('themeId'), null);
@@ -59,7 +47,7 @@ export function registerIndicatorRoutes(table) {
           const context = await agent.getIndicatorsForUser(
             user.id,
             themeId,
-            { keyword, typeId, limit },
+            { keyword, limit },
           );
           sendJson(response, 200, {
             items: context.indicators,
@@ -77,7 +65,7 @@ export function registerIndicatorRoutes(table) {
         if (user.role !== 'ADMIN') {
           throw Object.assign(new Error('themeId is required'), { statusCode: 400 });
         }
-        const items = await database.localIndicators.listAsync({ keyword, typeId, limit });
+        const items = await database.localIndicators.listAsync({ keyword, limit });
         sendJson(response, 200, {
           items,
           total: items.length,
@@ -195,12 +183,13 @@ export function registerIndicatorRoutes(table) {
     middleware: ['auth', 'admin'],
     adminOnly: true,
     handler: async (ctx) => {
-      const { request, response, database, getRequestUser, readJson, sendJson } = ctx;
+      const { request, response, database, application, getRequestUser, readJson, sendJson } = ctx;
       const user = await getRequestUser(request, database);
       if (user.role !== 'ADMIN') {
         throw Object.assign(new Error('admin permission required'), { statusCode: 403 });
       }
       const body = await readJson(request);
+      await validateIndicatorDatasetBinding(body, application.businessDatasets);
       const indicator = await database.localIndicators.save(body);
       await database.addAuditLogAsync({
         userId: user.id,
@@ -220,7 +209,7 @@ export function registerIndicatorRoutes(table) {
     middleware: ['auth', 'admin'],
     adminOnly: true,
     handler: async (ctx) => {
-      const { request, response, database, params, getRequestUser, readJson, sendJson } = ctx;
+      const { request, response, database, application, params, getRequestUser, readJson, sendJson } = ctx;
       const user = await getRequestUser(request, database);
       if (user.role !== 'ADMIN') {
         throw Object.assign(new Error('admin permission required'), { statusCode: 403 });
@@ -230,6 +219,7 @@ export function registerIndicatorRoutes(table) {
         throw Object.assign(new Error('local indicator not found'), { statusCode: 404 });
       }
       const body = await readJson(request);
+      await validateIndicatorDatasetBinding(body, application.businessDatasets);
       const indicator = await database.localIndicators.save(body, indicatorId);
       await database.addAuditLogAsync({
         userId: user.id,

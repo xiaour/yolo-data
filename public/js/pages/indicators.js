@@ -67,9 +67,6 @@ async function renderIndicatorsPage(root) {
   const themeOptions = `<option value=""${state.indicatorThemeId ? '' : ' selected'}>全部主题</option>${state.themes.map((theme) => (
     `<option value="${theme.id}"${String(theme.id) === String(state.indicatorThemeId) ? ' selected' : ''}>${escapeHtml(theme.name)}</option>`
   )).join('')}`;
-  const derivedCount = state.indicators.filter(
-    (indicator) => String(indicator.indicatorLevel ?? '').toUpperCase() === 'DERIVED',
-  ).length;
   const dimensionCount = state.indicators.reduce(
     (sum, indicator) => sum + Number(indicator.dimensions?.length ?? 0),
     0,
@@ -79,16 +76,11 @@ async function renderIndicatorsPage(root) {
       <section class="section-band">
         <div class="summary-grid indicator-stats">
           <div class="summary-cell"><span>指标总数</span><strong>${state.indicators.length}</strong></div>
-          <div class="summary-cell"><span>原子指标</span><strong>${state.indicators.length - derivedCount}</strong></div>
-          <div class="summary-cell"><span>派生指标</span><strong>${derivedCount}</strong></div>
+          <div class="summary-cell"><span>已绑定数据集</span><strong>${state.indicators.filter(indicator => indicator.raw?.semanticDefinition?.schemaVersion === 1).length}</strong></div>
           <div class="summary-cell"><span>维度覆盖</span><strong>${dimensionCount}<small>类</small></strong></div>
         </div>
         <div class="toolbar indicator-toolbar">
-          <div class="grow"><input class="field" id="indicatorKeyword" placeholder="搜索指标名称、标识或口径" /></div>
-          <select class="select" id="indicatorTypeFilter" style="max-width:210px">
-            <option value="">全部指标类型</option>
-            ${state.indicatorTypes.map((type) => `<option value="${escapeAttr(type.id)}">${escapeHtml(type.name)}</option>`).join('')}
-          </select>
+          <div class="grow"><input class="field" id="indicatorKeyword" placeholder="搜索指标名称或说明" /></div>
           <select class="select" id="indicatorThemeFilter" style="max-width:210px">${themeOptions}</select>
           <button class="btn" id="indicatorSearchBtn" type="button">搜索</button>
           ${state.currentUser.role === 'ADMIN' && !state.localIndicatorMode ? `
@@ -152,8 +144,7 @@ async function renderIndicatorsPage(root) {
 
 async function searchIndicators() {
   const keyword = document.getElementById('indicatorKeyword').value.trim();
-  const typeId = document.getElementById('indicatorTypeFilter').value;
-  const data = await api(`/api/indicators?themeId=${state.indicatorThemeId ?? ''}&keyword=${encodeURIComponent(keyword)}&typeId=${encodeURIComponent(typeId)}&limit=1000`);
+  const data = await api(`/api/indicators?themeId=${state.indicatorThemeId ?? ''}&keyword=${encodeURIComponent(keyword)}&limit=1000`);
   state.indicators = data.items ?? [];
   state.localIndicatorMode = data.localMode === true;
   document.querySelector('.page-stack > section:last-child').innerHTML = renderIndicatorTable(state.indicators);
@@ -168,7 +159,7 @@ function renderIndicatorTable(indicators) {
     <div class="data-table-wrap">
       <table class="data-table">
         <thead>
-          <tr><th>指标名称</th><th>标识</th><th>类型</th><th>上游依赖</th><th>维度数</th><th>可用主题</th><th></th></tr>
+          <tr><th>指标名称</th><th>度量字段</th><th>维度数</th><th>可用主题</th><th></th></tr>
         </thead>
         <tbody>
           ${indicators.map((indicator) => {
@@ -178,9 +169,7 @@ function renderIndicatorTable(indicators) {
             return `
               <tr>
                 <td><strong>${escapeHtml(indicator.name)}</strong></td>
-                <td class="mono">${escapeHtml(indicator.bizName)}</td>
-                <td>${escapeHtml(indicator.indicatorLevel || '原子')}</td>
-                <td>${indicator.metrics?.length ?? 0} 个</td>
+                <td>${escapeHtml(indicator.metrics?.[0]?.metricBizName ?? '-')}</td>
                 <td>${indicator.dimensions?.length ?? 0}</td>
                 <td>${attachedThemes.length ? attachedThemes.map((theme) => escapeHtml(theme.name)).join(' · ') : '<span class="muted">未挂主题</span>'}</td>
                 <td>

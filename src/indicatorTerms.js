@@ -42,10 +42,8 @@ export function fuzzyTermMatch(query, term) {
 export function indicatorValues(indicator) {
   return [
     indicator?.name,
-    indicator?.bizName,
     indicator?.description,
-    indicator?.businessCaliber,
-    indicator?.typeName,
+    ...(indicator?.raw?.semanticDefinition?.aliases ?? []),
     ...(indicator?.metrics ?? []).flatMap((metric) => [
       metric?.metricName,
       metric?.name,
