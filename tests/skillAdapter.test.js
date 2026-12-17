@@ -117,7 +117,7 @@ test('skill registry syncs SKILL.md files and binds them per theme', async () =>
     theme: database.getTheme(theme.id),
     businessDatasets: [],
   });
-  assert.equal(audit.skillCount, 1);
+  assert.equal(audit.skillCount, 2);
   assert.ok(audit.checks.some((check) => /row grain|source of truth/i.test(
     check.message,
   )));
@@ -132,7 +132,7 @@ test('skill registry syncs SKILL.md files and binds them per theme', async () =>
     dataset: { id: 1, name: '销售数据集' },
     data: { rows: [{ sale_amt: 1 }], columns: [{ bizName: 'sale_amt' }] },
   });
-  assert.equal(validation.skillCount, 1);
+  assert.equal(validation.skillCount, 2);
   assert.notEqual(validation.status, 'FAILED');
   assert.ok(validation.checks.some((check) => check.sourceSkill === skill.code));
 });

@@ -278,6 +278,34 @@ test('Responses function calls stop after a tool locks the first valid result', 
   assert.equal(result.stoppedByResultLock, true);
 });
 
+test('Responses harness forwards images to the model and redacts image bytes from audit logs', async () => {
+  let capturedBody = null;
+  let auditRecord = null;
+  const harness = new ResponsesApiHarness({
+    baseUrl: 'https://models.example/v1',
+    apiKey: 'test-key',
+    model: 'vision-model',
+    onCall: async (record) => { auditRecord = record; },
+    fetchImpl: async (_url, options) => {
+      capturedBody = JSON.parse(options.body);
+      return new Response(JSON.stringify(responsePayload({ text: '识别到图表' })), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+  });
+  const dataUrl = 'data:image/png;base64,c2Vuc2l0aXZlLWltYWdl';
+  await harness.run({
+    messages: [{ role: 'user', content: '请描述附件图片' }],
+    tools: [],
+    inputImages: [{ name: 'chart.png', mimeType: 'image/png', dataUrl }],
+  });
+  const userContent = capturedBody.input.find((item) => item.role === 'user').content;
+  assert.deepEqual(userContent[1], { type: 'input_image', image_url: dataUrl, detail: 'auto' });
+  assert.doesNotMatch(JSON.stringify(auditRecord.messages), /sensitive-image/);
+  assert.match(JSON.stringify(auditRecord.messages), /image payload omitted/);
+});
+
 test('model provider errors retain safe upstream diagnostics for the stream UI', async () => {
   const harness = new ResponsesApiHarness({
     baseUrl: 'https://models.example/v1',

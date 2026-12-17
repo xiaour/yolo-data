@@ -4,6 +4,7 @@ import path from 'node:path';
 import { startServer } from '../../src/server.js';
 import { loadConfig } from '../../src/config.js';
 import { setUserPasswordAsync } from '../../src/auth.js';
+import { installTestCodexRuntime } from './testCodexRuntime.js';
 
 export const TEST_PASSWORD = 'skill-acceptance-password';
 export function skillDocument(name = 'acceptance-method', description = '验收分析方法') {
@@ -19,6 +20,7 @@ export async function withSkillServer(run, { directory: suppliedDirectory, initi
       dbPath: path.join(directory, 'test.db'), datasourceSecretKeyPath: path.join(directory, '.key'),
       codeExecutionRoot: path.join(directory, 'code-runs'), userMemory: { maintenanceIntervalMs: 0 }, skillDirectories: [],
     }));
+    installTestCodexRuntime(application);
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
     await initialize?.({ server, application, baseUrl, directory });
     for (const username of ['admin', 'east_manager']) {

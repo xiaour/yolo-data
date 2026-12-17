@@ -1,6 +1,7 @@
 import { callPlatformDatabase } from './platformDatabaseAccess.js';
 import { buildPlanningAudit, buildQueryResultValidation } from './skillAudits.js';
 import { extractSkillGuidance, SkillAdapter } from './skillAdapter.js';
+import { SYSTEM_WORKFLOW_SKILL } from './systemWorkflowSkill.js';
 import {
   CORE_SKILL_DEFINITIONS,
   CORE_RESOLVER_NAMES,
@@ -107,12 +108,14 @@ export class SkillRegistry {
   }
 
   async listForThemeAsync(theme) {
-    return normalizeSkillCodes(theme?.skillCodes ?? [], await this.listSkillsAsync());
+    const selected = normalizeSkillCodes(theme?.skillCodes ?? [], await this.listSkillsAsync());
+    return [SYSTEM_WORKFLOW_SKILL, ...selected.filter(skill => skill.code !== SYSTEM_WORKFLOW_SKILL.code)];
   }
 
   listForTheme(theme) {
     const available = this.listSkills();
-    return normalizeSkillCodes(theme?.skillCodes ?? [], available);
+    const selected = normalizeSkillCodes(theme?.skillCodes ?? [], available);
+    return [SYSTEM_WORKFLOW_SKILL, ...selected.filter(skill => skill.code !== SYSTEM_WORKFLOW_SKILL.code)];
   }
 
   buildInstructions(skills, phase = null) {
@@ -130,7 +133,7 @@ export class SkillRegistry {
     const normalizedPhase = String(phase ?? '').toUpperCase();
     return (skills ?? [])
       .filter((skill) => (
-        ['SKILL_MD', 'UPLOAD'].includes(String(skill.source ?? '').toUpperCase())
+        ['SYSTEM', 'SKILL_MD', 'UPLOAD'].includes(String(skill.source ?? '').toUpperCase())
         && (skill.phaseTags ?? []).map(String).map((item) => item.toUpperCase())
           .includes(normalizedPhase)
       ))
@@ -154,7 +157,7 @@ export class SkillRegistry {
   async buildPhaseInstructionsAsync(skills, phase) {
     const normalizedPhase = String(phase ?? '').toUpperCase();
     const selected = (skills ?? []).filter((skill) => (
-      ['SKILL_MD', 'UPLOAD'].includes(String(skill.source ?? '').toUpperCase())
+      ['SYSTEM', 'SKILL_MD', 'UPLOAD'].includes(String(skill.source ?? '').toUpperCase())
       && (skill.phaseTags ?? []).map(String).map((item) => item.toUpperCase())
         .includes(normalizedPhase)
     ));

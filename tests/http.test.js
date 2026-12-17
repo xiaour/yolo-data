@@ -4,7 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildRouteTable, startServer } from '../src/server.js';
+import { APP_VERSION } from '../src/version.js';
 import { configureAgentDataset } from './fixtures/agentDataset.js';
+import { installTestCodexRuntime } from './fixtures/testCodexRuntime.js';
 import { createMiddlewareRegistry } from '../src/http/middleware.js';
 import { createRouteTable, runRoute } from '../src/http/router.js';
 
@@ -33,6 +35,7 @@ async function withServer(run, overrides = {}) {
   const { server, application } = await startServer(
     testConfig(directory, overrides),
   );
+  installTestCodexRuntime(application);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   try {
     return await run({ baseUrl, application });
@@ -138,6 +141,13 @@ test('P0-8 timeout middleware rejects slow handlers without leaking late failure
   });
 });
 
+test('application version endpoint matches package metadata', async () => {
+  await withServer(async ({ baseUrl }) => {
+    const response = await fetch(`${baseUrl}/api/version`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { version: APP_VERSION });
+  });
+});
 test('local catalog HTTP reads are available without an external platform', async () => {
   await withServer(async ({ baseUrl }) => {
     const headers = { 'x-user-id': '1' };
@@ -203,6 +213,10 @@ test('local catalog sync confirms metadata and management writes remain availabl
 test('P0-8 HTTP contract is unchanged: errors, static fallback, NDJSON stream', async () => {
   await withServer(async ({ baseUrl, application }) => {
     configureAgentDataset(application);
+    application.agent.harnessFactory = { forTheme: () => ({
+      mode: 'test-model', capabilities: { toolCalling: true },
+      run: async () => ({ content: '测试回答', trace: [] }),
+    }) };
     const admin = { 'content-type': 'application/json', 'x-user-id': '1' };
     const analyst = { 'content-type': 'application/json', 'x-user-id': '2' };
 

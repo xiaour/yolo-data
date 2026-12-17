@@ -148,7 +148,7 @@ export function loadConfig(env = process.env) {
       maxTableRows: Math.max(1, readInt(env.UPLOAD_MAX_TABLE_ROWS, 50_000)),
       allowedExtensions: parsePathList(
         env.UPLOAD_ALLOWED_EXTENSIONS,
-        ['csv', 'xls', 'xlsx'],
+        ['csv', 'tsv', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
       ),
     },
     nodeEnv,

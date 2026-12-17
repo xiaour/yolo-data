@@ -74,12 +74,27 @@ function currentTurnInput(messages = [], metadata = {}) {
     : question;
 }
 
-function codexTurnInput(messages = [], metadata = {}) {
-  return [
+function codexTurnInput(messages = [], metadata = {}, inputImages = []) {
+  const sections = [
     formatContextEnvelope(metadata.contextEnvelope),
     '[CURRENT USER INPUT]',
     currentTurnInput(messages, metadata),
-  ].join('\n\n');
+  ];
+  if (inputImages.length > 0) {
+    sections.push(
+      '[CURRENT IMAGE ATTACHMENTS]',
+      ...inputImages.map((image) => `- ${image.name} (${image.mimeType})`),
+      'The images are supplied as multimodal inputs in this turn. Decide whether the current model can interpret them. If not, state the limitation and do not guess their contents.',
+    );
+  }
+  return sections.join('\n\n');
+}
+
+function codexInputItems(messages, metadata, inputImages) {
+  return [
+    { type: 'text', text: codexTurnInput(messages, metadata, inputImages), text_elements: [] },
+    ...inputImages.map((image) => ({ type: 'image', url: image.dataUrl, detail: 'auto' })),
+  ];
 }
 
 export class CodexAppServerHarness {
@@ -116,7 +131,7 @@ export class CodexAppServerHarness {
     this.runtimeReady = Boolean(client)
       || (this.providerId === 'custom' && Boolean(this.providerBaseUrl) && Boolean(this.model))
       || this.providerId === 'openai';
-    this.capabilities = { toolCalling: true, multiTurn: true, skills: true, streaming: true };
+    this.capabilities = { toolCalling: true, multiTurn: true, skills: true, streaming: true, imageInput: true };
     const runtime = buildCodexRuntime({ provider, providerBaseUrl, providerApiKey, wireApi, webSearchEnabled, args, env });
     this.client = client ?? new CodexAppServerClient({
       command, args: runtime.args, cwd, env: runtime.env,
@@ -155,7 +170,7 @@ export class CodexAppServerHarness {
     return this.isAvailable();
   }
 
-  async run({ messages, tools, executeTool, metadata = {}, onEvent = null }) {
+  async run({ messages, tools, executeTool, metadata = {}, onEvent = null, inputImages = [] }) {
     if (!this.isAvailable()) {
       throw Object.assign(new Error('Codex app-server runtime is disabled'), {
         code: 'CODEX_RUNTIME_UNAVAILABLE',
@@ -179,6 +194,7 @@ export class CodexAppServerHarness {
           developerInstructions: [
             'You are the planning runtime for YOLO Data.',
             'The current baseInstructions contain the authoritative prompt and business rules for this YOLO agent.',
+            'The base instructions include a platform-owned system Workflow Skill. Follow it on every data turn; use its 14 stages as optional planning vocabulary and do not mechanically execute every stage.',
             'The versioned YOLO ContextEnvelope in every turn is the only authority for conversation context, inherited conditions, task state and result references.',
             'The durable Codex thread stores planning continuity only. Never reclassify the turn or inherit business conditions from thread history.',
             'If thread history conflicts with the current ContextEnvelope, follow the ContextEnvelope.',
@@ -193,7 +209,7 @@ export class CodexAppServerHarness {
           dynamicTools: dynamicTools(tools),
         },
         turnParams: {
-          input: [{ type: 'text', text: codexTurnInput(messages, metadata), text_elements: [] }],
+          input: codexInputItems(messages, metadata, inputImages),
           effort: this.effort,
           responsesapiClientMetadata: {
             yolo_session_id: String(metadata.sessionId ?? ''),
@@ -201,7 +217,7 @@ export class CodexAppServerHarness {
           },
         },
         newThreadTurnParams: {
-          input: [{ type: 'text', text: codexTurnInput(messages, metadata), text_elements: [] }],
+          input: codexInputItems(messages, metadata, inputImages),
           effort: this.effort,
           responsesapiClientMetadata: {
             yolo_session_id: String(metadata.sessionId ?? ''),

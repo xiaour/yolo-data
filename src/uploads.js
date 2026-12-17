@@ -10,9 +10,10 @@ import { buildTable, decodeBuffer, parseTabularContent } from './fileParsing.js'
 import { readXlsxSheet } from './xlsxReader.js';
 import { sanitizeTable } from './promptSanitizer.js';
 
-// 问数入口只暴露 csv / xls / xlsx；其余文本格式保留解析能力，可由配置开启。
+// 问数入口默认开放表格与常见图片；图片只保存为原始文件产物，交给后续分析工具处理。
 const TABULAR_EXTENSIONS = new Set(['csv', 'tsv', 'txt', 'json']);
 const SPREADSHEET_EXTENSIONS = new Set(['xlsx', 'xls']);
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']);
 const MIME_TYPES = {
   csv: 'text/csv; charset=utf-8',
   tsv: 'text/tab-separated-values; charset=utf-8',
@@ -20,6 +21,12 @@ const MIME_TYPES = {
   json: 'application/json; charset=utf-8',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   xls: 'application/vnd.ms-excel',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
 };
 const ZIP_SIGNATURE = Buffer.from([0x50, 0x4B, 0x03, 0x04]);
 const OLE_SIGNATURE = Buffer.from([0xD0, 0xCF, 0x11, 0xE0]);
@@ -29,6 +36,9 @@ const BINARY_SIGNATURES = [
   { signature: Buffer.from([0x7B, 0x5C, 0x72, 0x74, 0x66]), label: 'RTF' },
   { signature: Buffer.from([0x89, 0x50, 0x4E, 0x47]), label: 'PNG' },
   { signature: Buffer.from([0xFF, 0xD8, 0xFF]), label: 'JPEG' },
+  { signature: Buffer.from('RIFF', 'ascii'), label: 'WEBP_CONTAINER' },
+  { signature: Buffer.from('GIF8', 'ascii'), label: 'GIF' },
+  { signature: Buffer.from([0x42, 0x4D]), label: 'BMP' },
 ];
 
 const DEFAULT_LIMITS = {
@@ -36,7 +46,7 @@ const DEFAULT_LIMITS = {
   maxFilesPerSession: 20,
   maxTotalBytesPerSession: 40 * 1024 * 1024,
   maxTableRows: 50_000,
-  allowedExtensions: ['csv', 'xls', 'xlsx'],
+  allowedExtensions: ['csv', 'tsv', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
 };
 
 const PROCESS_SAMPLE_ROWS = 200;
@@ -67,6 +77,9 @@ function contentKindOf(buffer) {
   const signature = BINARY_SIGNATURES.find((item) => head.subarray(0, item.signature.length)
     .equals(item.signature));
   if (signature) {
+    if (signature.label === 'WEBP_CONTAINER' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+      return 'WEBP';
+    }
     return signature.label;
   }
   return buffer.includes(0) ? '二进制内容' : null;
@@ -156,7 +169,19 @@ export class UploadService {
     if (extension === 'xls' && kind && kind !== 'ole') {
       throw uploadError(`文件内容看起来是${kind}，不是有效的 Excel 文件`);
     }
-    if (!SPREADSHEET_EXTENSIONS.has(extension) && kind) {
+    if (IMAGE_EXTENSIONS.has(extension)) {
+      const expectedKinds = {
+        png: ['PNG'],
+        jpg: ['JPEG'],
+        jpeg: ['JPEG'],
+        webp: ['WEBP'],
+        gif: ['GIF'],
+        bmp: ['BMP'],
+      }[extension] ?? [];
+      if (!expectedKinds.includes(kind)) {
+        throw uploadError(`文件内容不是有效的 .${extension} 图片，请重新导出后上传`);
+      }
+    } else if (!SPREADSHEET_EXTENSIONS.has(extension) && kind) {
       throw uploadError(`文件内容看起来是${kind}，不是纯文本表格；Excel 文件请另存为 CSV 或 xlsx`);
     }
     return { safeName, extension, buffer };

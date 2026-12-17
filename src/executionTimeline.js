@@ -67,6 +67,15 @@ function platformTimeline(workflow, processSteps = []) {
       startedAt: startedAt ? new Date(startedAt).toISOString() : null,
       durationMs,
       artifactId: categorySteps.findLast?.((step) => step.artifactId)?.artifactId ?? null,
+      sequence: Math.min(
+        ...visibleStages.map(stage => Number(stage.eventSequence ?? stage.sequence ?? Number.MAX_SAFE_INTEGER)),
+        ...categorySteps.map(step => Number(step.sequence ?? Number.MAX_SAFE_INTEGER)),
+      ),
+      audit: {
+        source: 'yolo-workflow',
+        stages: visibleStages.map(stage => ({ code: stage.code, status: stage.status, summary: stage.summary })),
+        tools: categorySteps.map(step => ({ name: step.name, status: step.status })),
+      },
     });
   }
   return items;
@@ -76,7 +85,14 @@ function upsert(items, incoming) {
   if (!incoming?.id || !incoming?.title) return;
   const index = items.findIndex((item) => item.id === incoming.id);
   if (index < 0) items.push(incoming);
-  else items[index] = { ...items[index], ...incoming };
+  else items[index] = { ...items[index], ...incoming, sequence: items[index].sequence ?? incoming.sequence };
+}
+
+function timelineOrder(item, fallback = 0) {
+  const sequence = Number(item?.sequence);
+  if (Number.isFinite(sequence)) return sequence;
+  const time = timestamp(item?.startedAt ?? item?.occurredAt ?? item?.timestamp);
+  return time || fallback;
 }
 
 function codexTimeline(codexEvents = [], processSteps = []) {
@@ -84,30 +100,22 @@ function codexTimeline(codexEvents = [], processSteps = []) {
   for (const event of codexEvents) {
     if (event?.type === 'codex_plan_updated') {
       for (const [index, step] of (event.steps ?? []).entries()) {
+        const status = statusOf(step.status);
+        if (status === 'pending') continue;
         upsert(items, {
           id: `codex-plan-${step.id ?? index + 1}`,
           source: 'codex',
           category: step.category ?? 'UNDERSTAND',
-          status: statusOf(step.status),
+          status,
           title: compact(step.title || `步骤 ${index + 1}`, 80),
           detail: compact(step.detail),
           startedAt: event.timestamp ?? null,
           durationMs: null,
           artifactId: null,
+          sequence: Number(event.seq ?? items.length + 1) + (index / 1000),
+          audit: { source: 'codex-plan', eventSequence: event.seq ?? null, planStepId: String(step.id ?? index + 1) },
         });
       }
-    } else if (event?.type === 'codex_item') {
-      upsert(items, {
-        id: `codex-item-${event.id}`,
-        source: 'codex',
-        category: event.category ?? 'UNDERSTAND',
-        status: statusOf(event.status),
-        title: compact(event.title, 80),
-        detail: compact(event.detail),
-        startedAt: event.startedAt ?? event.timestamp ?? null,
-        durationMs: event.durationMs ?? null,
-        artifactId: null,
-      });
     } else if (event?.type === 'codex_turn_completed') {
       for (const item of items) {
         if (item.status === 'running') {
@@ -117,6 +125,7 @@ function codexTimeline(codexEvents = [], processSteps = []) {
     }
   }
   for (const step of processSteps.filter((item) => !item?.superseded)) {
+    const review = step.review?.details ?? {};
     upsert(items, {
       id: `tool-${step.id}`,
       source: 'tool',
@@ -127,19 +136,34 @@ function codexTimeline(codexEvents = [], processSteps = []) {
       startedAt: step.startedAt ?? null,
       durationMs: step.durationMs ?? null,
       artifactId: step.artifactId ?? null,
+      sequence: Number(step.sequence ?? timelineOrder(step, items.length + 1)),
+      audit: {
+        source: 'yolo-tool', eventSequence: step.sequence ?? null,
+        occurredAt: step.occurredAt ?? step.startedAt ?? null,
+        workflowStage: step.stageCode ?? null, action: step.name ?? null,
+        contractId: step.contractId ?? review.contractId ?? null,
+        queryFingerprint: step.queryFingerprint ?? review.queryFingerprint ?? null,
+        dataHash: step.dataHash ?? review.dataHash ?? null,
+        artifactId: step.artifactId ?? null,
+      },
     });
   }
   const completed = codexEvents.some((event) => event?.type === 'codex_turn_completed');
-  return completed ? items.filter((item) => item.status !== 'pending') : items;
+  return items
+    .filter((item) => !completed || item.status !== 'pending')
+    .sort((left, right) => timelineOrder(left) - timelineOrder(right));
 }
 
-export function buildExecutionTimeline({ workflow, processSteps = [], codexEvents = [] } = {}) {
-  const hasCodexProgress = codexEvents.some((event) => (
-    event?.type === 'codex_plan_updated' || event?.type === 'codex_item'
+export function buildExecutionTimeline({ workflow, processSteps = [], codexEvents = [], runtimeMode = '' } = {}) {
+  const hasCodexProgress = String(runtimeMode).toLowerCase() === 'codex' || codexEvents.some((event) => (
+    event?.type === 'codex_plan_updated'
+    || event?.type === 'codex_item'
+    || event?.type === 'codex_turn_completed'
   ));
   return hasCodexProgress
     ? codexTimeline(codexEvents, processSteps)
-    : platformTimeline(workflow, processSteps);
+    : platformTimeline(workflow, processSteps)
+      .sort((left, right) => timelineOrder(left) - timelineOrder(right));
 }
 
 export { DISPLAY_CATEGORIES, categoryForStage, statusOf };

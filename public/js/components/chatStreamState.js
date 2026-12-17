@@ -10,6 +10,8 @@ export function createChatStreamState() {
     contextDecision: null,
     lastEvent: null,
     executionTimeline: [],
+    executionSource: null,
+    executionAudit: null,
     progress: [],
     answerText: '',
     answerStarted: false,

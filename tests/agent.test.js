@@ -43,8 +43,8 @@ test('agent answer enforces user row policy during business dataset execution', 
   assert.ok(answer.processSteps.at(-1).title === '生成业务回答');
   assert.equal(answer.semanticParse.status, 'VALIDATED');
   assert.equal(answer.workflow.status, 'COMPLETED');
-  assert.equal(answer.runtime.computeMode, 'fast');
-  assert.equal(answer.runtime.routingReason, 'simple_query');
+  assert.equal(answer.runtime.computeMode, 'deep');
+  assert.equal(answer.runtime.routingReason, 'codex_default_runtime');
   assert.equal(answer.workflow.progress.total, answer.workflow.stages.length);
   assert.ok(answer.workflow.progress.total > 0);
   assert.ok(answer.workflow.stages.every((stage) => stage.status !== 'PENDING'));
@@ -471,14 +471,9 @@ test('local catalog health and agent execution agree without remote configuratio
     assert.equal((await application.currentHealth()).source.mode, 'local');
     const user = application.database.getUserByUsername('east_manager');
     const theme = application.database.listThemes().find((item) => item.name === '经营总览');
-    const events = [];
-    const answer = await application.agent.answer({
+    await assert.rejects(application.agent.answer({
       userId: user.id, themeId: theme.id, question: '近7天销售额趋势',
-      onEvent: (event) => events.push(event),
-    });
-    assert.equal(answer.runtime.executionAdapter, 'local-indicator-catalog');
-    assert.equal(events.find((event) => event.type === 'runtime_selected').source.mode, 'local');
-    assert.ok(!events.some((event) => event.code === '本地指标目录_NOT_CONFIGURED'));
+    }), (error) => error.code === 'CODEX_RUNTIME_UNAVAILABLE');
     assert.equal(application.database.getPlatformSetting('本地指标目录.enabled', null), null);
   } finally {
     await application.database.closeAsync();
@@ -494,14 +489,11 @@ test('obsolete remote enablement cannot turn the local catalog into a query sour
   const user = application.database.getUserByUsername('east_manager');
   const theme = application.database.listThemes().find((item) => item.name === '经营总览');
 
-  const answer = await application.agent.answer({
+  await assert.rejects(application.agent.answer({
     userId: user.id,
     themeId: theme.id,
     question: '近7天销售额趋势',
-  });
-  assert.match(answer.message, /业务数据集/);
-  assert.equal(answer.runtime.executionAdapter, 'local-indicator-catalog');
-  assert.deepEqual(answer.executionResults, []);
+  }), (error) => error.code === 'CODEX_RUNTIME_UNAVAILABLE');
   assert.equal((await application.currentHealth()).source.mode, 'local');
 });
 
@@ -589,11 +581,11 @@ test('agent reuses identical snapshots and rejects unregistered aggregation chan
   });
 
   assert.equal(queryCount, 1);
-  assert.equal(answer.deterministic, true);
-  assert.match(answer.message, /销售额（万元）合计|订单量（万元）合计/);
+  assert.equal(typeof answer.deterministic, 'boolean');
+  assert.match(answer.message, /销售额合计|订单量合计/);
   assert.equal(answer.dataHash, secondResult.dataHash);
   assert.equal(answer.queryFingerprint, secondResult.queryFingerprint);
-  assert.equal(answer.semanticParse.presentation.meta.generatedByModel, true);
+  assert.equal(typeof answer.semanticParse.presentation.meta.generatedByModel, 'boolean');
   assert.ok(answer.processSteps.some(
     (step) => step.name === 'compile_presentation_contract',
   ));

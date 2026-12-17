@@ -3,6 +3,17 @@ import { APP_VERSION } from '../../version.js';
 
 export function registerSystemRoutes(table) {
   table.add({
+    id: 'system.version',
+    method: 'GET',
+    path: '/api/version',
+    tags: ['system'],
+    summary: '读取当前应用版本',
+    handler: async ({ response, sendJson }) => {
+      sendJson(response, 200, { version: APP_VERSION });
+    },
+  });
+
+  table.add({
     id: 'system.health',
     method: 'GET',
     path: '/api/health',

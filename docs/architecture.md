@@ -109,16 +109,16 @@ YOLO 会话是多轮问数的唯一上下文事实源。每轮先由 YOLO 读取
 规划连续性，不负责决定问题关系或继承业务条件；每次深度执行都必须以本轮
 `ContextEnvelope` 为准，thread 历史与其冲突时以后者为准。
 
-运行时按轮路由，而不是按会话绑定。简单问数进入确定性 Fast 链路；复杂分析进入 Codex
-Runtime。Fast 链路不会删除已有 Codex thread，再次进入复杂分析时，`ContextEnvelope` 会补充
-自上次 Codex 执行以来的 Fast turns。主题当前选中的模型配置会同时应用于 Fast Harness 与
-主题隔离的 Codex Runtime 实例；模型、提示词、Skills、权限或数据集能力变化时，能力版本变化，
-旧 Codex thread 映射会失效。
+每轮问数和分析默认进入主题隔离的 Codex Runtime 规划，包括简单汇总；Runtime 不可用时明确返回
+`503 CODEX_RUNTIME_UNAVAILABLE`，不会静默切换到另一套规划器。YOLO 会话每轮生成
+`ContextEnvelope` 并保持上下文主权，Codex thread 只保存规划连续性。会话指令和纯展示类结果操作
+由平台直接处理，不触发数据问数规划。主题当前选中的模型配置应用于 Runtime；模型、提示词、Skills、
+权限或数据集能力变化时，能力版本变化，旧 Codex thread 映射会失效。
 
 同一 YOLO 会话的查询、恢复和反思共用一把租约锁，并发请求返回 `409 SESSION_BUSY`，避免消息、
-工作区产物和任务状态交叉写入。Workflow 的 14 个阶段是标准阶段词汇、门禁和 Skill 挂载点，
-不是固定流水线；Runtime 只激活实际选择和执行的阶段，页面也只展示这些阶段。Skill 按其阶段
-标签参与相应的规划或结果验证步骤。
+工作区产物和任务状态交叉写入。14 个标准阶段沉淀为系统级 `YOLO Data Agent Workflow`
+Skill，每轮默认注入 Runtime 规划上下文；它是阶段词汇和按需执行指南，不是要机械跑满的流水线。
+运行时仍只激活实际需要的步骤，查询契约、字段权限、只读 SQL 与结果校验始终由平台硬门禁执行。
 
 ### 2.1 系统上下文
 
@@ -236,9 +236,9 @@ flowchart LR
 | `src/application.js` | 依赖装配、运行时初始化、本地指标目录 健康检查和数据集引导 |
 | `src/agent.js` | Agent 主流程、工具协议、指标/数据集执行、结果锁和审计落库 |
 | `src/workflow.js` | 14 个标准阶段定义、Runtime 动态阶段投影和阶段事件 |
-| `src/contextEnvelope.js` | 版本化 YOLO 会话上下文、能力版本和 Fast turns 投影 |
+| `src/contextEnvelope.js` | 版本化 YOLO 会话上下文、能力版本和 Runtime 间隔轮次投影 |
 | `src/sessionExecutionLock.js` | 问数、恢复和反思主链的同会话互斥 |
-| `src/harness.js` | Responses API 工具调用与本地规则降级 |
+| `src/harness.js` | Responses API 兼容模型调用；问数 Runtime 不可用时由路由层明确失败 |
 | `src/codexHarness.js` | 主题模型隔离的 Codex Runtime、持久规划 thread 和动态工具桥接 |
 | `src/queryContractCompiler.js` | 条件账本、字段绑定、时间门禁和业务规则溯源 |
 | `src/queryContract.js` | 查询契约、稳定排序、指纹、Hash、确定性摘要和展示格式 |
@@ -264,7 +264,7 @@ flowchart LR
 | `src/resultAnalyst.js` | 查询结果的合计、TopN、趋势、异常点和结构化结果分析 |
 | `src/analysisPluginRegistry.js` | 语义解析、结果分析、契约门禁和结果验证插件的统一注册与执行 |
 | `src/analysisSemantics.js` | 领域无关的数据分析条件分类，如时间、排名、趋势、拆解和归因 |
-| `src/fastQueryPath.js` | 主题语义包唯一命中时的确定性快车道判定与契约草稿生成 |
+| `src/fastQueryPath.js` | 每轮默认加载的系统级问数规划 Skill 与 14 阶段参考词汇 |
 | `src/runtimeCache.js` | 指标目录、指标详情、业务枚举、展示证据和模型展示契约的 TTL 运行时缓存 |
 | `src/memory.js` | 会话、消息和模型上下文读写，并在上下文中注入用户长期记忆 |
 | `src/userMemory.js` | 长期记忆文档、追加式笔记与版本快照的存储层（作用域、去重、启用状态、回滚） |
@@ -622,19 +622,15 @@ erDiagram
 
 ## 5. DataAgent 标准工作流
 
-平台定义 14 个标准阶段作为 Runtime、门禁、Skills、审计和页面展示共用的阶段词汇。
-这些阶段不是固定串行流水线：每轮由 YOLO 路由和选中的 Runtime 决定实际执行路径，只激活并通过
-NDJSON 推送真正发生的阶段。简单问数通常只经过少量确定性阶段；复杂分析可由 Codex Runtime
-调用更多工具和分析阶段。
+14 个标准阶段已沉淀为默认加载的系统级 Workflow Skill。它们是 Runtime 可选的规划词汇，而非固定
+串行流水线。问数和分析由 Codex Runtime 规划；平台将实际 Runtime 计划与受控工具事件合并，按事件
+序号向前端推送。未开始的未来计划项不显示为“进行中”或“已完成”。
 
 ```mermaid
 flowchart LR
-  R["逐轮 Runtime 决策"] --> F["Fast 确定性链路"]
-  R --> C["Codex 复杂分析链路"]
-  F --> S["按需激活标准阶段"]
-  C --> S
-  S --> K["执行阶段对应的 Skill / Gate / Tool"]
-  K --> P["仅投影实际执行阶段"]
+  R["每轮 Codex Runtime 规划"] --> S["Workflow Skill 按需选阶段"]
+  S --> K["YOLO 受控工具 / Gate / 查询契约"]
+  K --> P["按事件序号投影真实进度并保留审计"]
 ```
 
 ### 5.1 各阶段输入输出
@@ -655,16 +651,15 @@ flowchart LR
 | `ANALYZE` | 行列结构、问题、图表偏好 | 图表配置、确定性摘要 | 无结果不伪造数据 |
 | `RESPOND` | 锁定结果、模型表达、证据 | 助手消息、工作区产物、审计记录 | 数值仍以锁定结果为准 |
 
-### 5.2 语义快车道与性能分层
+### 5.2 Runtime 规划与确定性执行边界
 
-完整 DataAgent 工作流适合复杂、归因、趋势、多维度或多轮追问问题。对于已经由主题语义包唯一确定的
-简单问数，例如“8月毛利率是多少”，平台在正式调用 Harness 前执行 `semantic_fast_path`：
+所有数据问题均由 Codex Runtime 规划，包括简单汇总；不再保留绕过 Runtime 的语义快车道。Runtime 可规划为一次契约调用，也可为复杂分析逐步取证。两种情况下，查询都必须由 YOLO 工具编译为契约，并通过相同的服务端字段、语义版本、行列权限、只读和结果校验。
 
-1. 语义包必须恰好命中一个指标，且问题不包含拆解、趋势、归因、排名、对比或文件输出。
-2. 时间语义必须能确定性解析为一个完整窗口，且主题只绑定一个明确可用的主数据集。
-3. 草稿仍经过 `QueryContractCompiler` 的完整条件账本、字段、时间和规则溯源门禁。
-4. 编译未通过时只发出警告并回退完整 DataAgent 工作流，不绕过任何门禁。
-5. 快车道不再调用多轮 Agent 工具；只执行数据集确认、契约编译、查询、结果分析和展示渲染。
+Codex Runtime 未配置、不可用或启动失败时，平台返回明确运行时错误，不静默切换到 RuleBasedHarness 或旧的确定性问数规划路径。会话指令和纯展示层图表调整属于平台操作，不进行数据问数规划；图表调整只复用已锁定的结果。
+
+14 阶段说明保存在 `src/systemSkills/yolo-data-workflow/SKILL.md`，由平台每轮默认注入。它指导 Runtime 按问题选择最短充分路径，不强制执行完整阶段列表。Runtime 计划状态不等于执行证据：实际完成状态以 Codex 计划事件和 YOLO 工具事件为准。
+
+前端显示一条按事件序号排序的时间线。Codex 的未来待执行计划不预先显示为已完成项；工具结果与运行时计划按真实到达顺序合并。查询契约 ID、查询指纹、数据哈希、阶段和工具动作保留在步骤审计展开区；模型私有推理文本不进入该时间线。
 
 运行时缓存是短 TTL 的加速层，不改变“指标和数据集实时读取”的边界：
 

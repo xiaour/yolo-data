@@ -345,6 +345,49 @@ test('upload writes original file, parsed table and process artifacts', async ()
   }
 });
 
+test('pasted spreadsheet TSV uploads and becomes a table artifact', () => {
+  const harness = createHarness();
+  try {
+    const result = harness.uploads.upload({
+      userId: harness.user.id,
+      sessionId: harness.session.id,
+      name: 'clipboard.tsv',
+      contentBase64: toBase64('region\tsales\nEast\t120\nWest\t95\n'),
+    });
+    assert.equal(result.table.rowCount, 2);
+    assert.equal(result.table.columnCount, 2);
+    assert.equal(result.table.delimiter, '\t');
+  } finally {
+    harness.database.close();
+    fs.rmSync(harness.directory, { recursive: true, force: true });
+  }
+});
+
+test('image uploads are stored as original file artifacts without table parsing', () => {
+  const harness = createHarness();
+  try {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const result = harness.uploads.upload({
+      userId: harness.user.id,
+      sessionId: harness.session.id,
+      name: '截图.png',
+      contentBase64: png.toString('base64'),
+    });
+    assert.equal(result.file.name, '截图.png');
+    assert.equal(result.table, null);
+    const artifact = harness.workspace.getArtifact({ artifactId: result.file.artifactId, userId: harness.user.id });
+    assert.equal(artifact.payload.encoding, 'base64');
+    assert.equal(artifact.payload.format, 'png');
+    assert.equal(artifact.metadata.mimeType, 'image/png');
+  } finally {
+    harness.database.close();
+    fs.rmSync(harness.directory, { recursive: true, force: true });
+  }
+});
+
 test('upload rejects unsupported, oversized, binary and session-less requests', async () => {
   const harness = createHarness({ maxBytes: 64, maxFilesPerSession: 1 });
   try {

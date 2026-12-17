@@ -57,6 +57,47 @@ function summarizeToolResult(result) {
   return truncate(JSON.stringify(result), 500);
 }
 
+function withRuntimeImages(messages = [], inputImages = []) {
+  if (!inputImages.length) return [...messages];
+  const userIndex = [...messages].map((item) => item.role).lastIndexOf('user');
+  if (userIndex < 0) return [...messages];
+  return messages.map((message, index) => {
+    if (index !== userIndex) return message;
+    const userText = typeof message.content === 'string' ? message.content : '';
+    return {
+      ...message,
+      content: [
+        {
+          type: 'input_text',
+          text: [
+            userText,
+            '[CURRENT IMAGE ATTACHMENTS]',
+            ...inputImages.map((image) => `- ${image.name} (${image.mimeType})`),
+            'Decide whether the current model can interpret these images. If not, state the limitation and do not guess their contents.',
+          ].join('\n'),
+        },
+        ...inputImages.map((image) => ({
+          type: 'input_image',
+          image_url: image.dataUrl,
+          detail: 'auto',
+        })),
+      ],
+    };
+  });
+}
+
+function redactImagePayloads(messages = []) {
+  return messages.map((message) => {
+    if (!Array.isArray(message?.content)) return message;
+    return {
+      ...message,
+      content: message.content.map((item) => item?.type === 'input_image'
+        ? { ...item, image_url: '[image payload omitted from audit]' }
+        : item),
+    };
+  });
+}
+
 function safeProviderDetail(value) {
   return truncate(value, 240)
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
@@ -132,6 +173,7 @@ export class ResponsesApiHarness {
       multiTurn: true,
       skills: true,
       streaming: false,
+      imageInput: true,
     };
   }
 
@@ -141,8 +183,9 @@ export class ResponsesApiHarness {
     executeTool,
     metadata = {},
     onEvent = null,
+    inputImages = [],
   }) {
-    const conversation = [...messages];
+    const conversation = withRuntimeImages(messages, inputImages);
     const trace = [];
     for (let round = 0; round < this.maxToolRounds; round += 1) {
       onEvent?.({
@@ -301,7 +344,7 @@ export class ResponsesApiHarness {
         callType: metadata.callType ?? 'AGENT_TOOL_ROUND',
         provider: this.provider,
         model: this.model,
-        messages,
+        messages: redactImagePayloads(messages),
         response: responseOutputText(payload) || responseFunctionCalls(payload),
         tokenUsage: payload?.usage ?? {},
         latencyMs: Date.now() - startedAt,
@@ -318,7 +361,7 @@ export class ResponsesApiHarness {
         callType: metadata.callType ?? 'AGENT_TOOL_ROUND',
         provider: this.provider,
         model: this.model,
-        messages,
+        messages: redactImagePayloads(messages),
         response: '',
         tokenUsage: {},
         latencyMs: Date.now() - startedAt,
