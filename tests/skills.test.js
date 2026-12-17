@@ -41,6 +41,20 @@ test('skill registry selects agent instructions and keeps required tools', () =>
   assert.ok(registry.buildInstructions(skills).some((line) => line.includes('趋势')));
 });
 
+test('system workflow skill is always loaded and contributes planning and validation guidance', () => {
+  const database = createDatabase();
+  const registry = new SkillRegistry(database);
+  const theme = database.listThemes().find((item) => item.name === '经营总览');
+  const skills = registry.listForTheme({ ...theme, skillCodes: [] });
+  const workflowSkill = skills.find((skill) => skill.code === 'system:yolo-data-workflow');
+
+  assert.ok(workflowSkill);
+  assert.equal(workflowSkill.source, 'SYSTEM');
+  assert.match(workflowSkill.content, /标准阶段词汇/);
+  assert.match(registry.buildPhaseInstructions(skills, 'PLAN').map((item) => item.guidance).join('\n'), /查询契约/);
+  assert.match(registry.buildPhaseInstructions(skills, 'POST_EXECUTE').map((item) => item.guidance).join('\n'), /校验/);
+});
+
 test('theme skill assignments can be replaced independently', () => {
   const database = createDatabase();
   const theme = database.listThemes().find((item) => item.name === '财务分析');

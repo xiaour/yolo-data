@@ -1,7 +1,6 @@
 # 本地文件算数能力改造方案（问数 Agent × 用户上传文件）
 
-> 目标：让问数 Agent 在**当前会话内**把用户上传的本地文件（CSV / XLS / XLSX）当作一等数据源，与指标查询结果、业务数据集结果一起做精确算数（对账、比例、拆分、套表、补充字段），并保持完整血缘与过程产物可追踪。
-> 本文只描述改造方案，不含实现。
+> 当前能力：用户上传的表格在工作区解析为结构化产物，可参与精确计算；图片作为当前轮多模态输入发送给所选 Runtime，由 Runtime 与模型能力决定是否识别。文件归属、血缘和执行产物保留在 YOLO 会话中。
 
 ## 1. 结论先行
 
@@ -29,7 +28,7 @@
 1. **沙箱 Python 运行时已完成工程化初始化**
    - `src/config.js` 按平台兜底 `python3`/`python`；`npm run setup` 会创建项目级 `.venv`、安装 `requirements.txt` 并写回绝对 `PYTHON_BIN`。
    - `pandas`、`openpyxl` 已作为完整安装必选项；Docker 镜像构建期同样安装并导入校验，缺失时构建失败。
-   - 上传入口只暴露 `csv/xls/xlsx`；**xlsx 读取仍由 YOLO 自研读取器解析（`src/xlsxReader.js`，只依赖 node:zlib）**，不把 Python 作为上传解析前置条件；旧版二进制 `.xls` 仅保存原始文件并提示转换。
+   - 上传入口默认支持 `csv/tsv/xls/xlsx` 与 `png/jpg/jpeg/webp/gif/bmp`；**xlsx 读取仍由 YOLO 自研读取器解析（`src/xlsxReader.js`，只依赖 node:zlib）**，不把 Python 作为上传解析前置条件；图片在当轮直接传给 Runtime，Runtime/模型负责决定识别方式与能力降级，不由上传服务执行固定 OCR。
 2. **与"正式业务数值只来自在线指标"的冲突**（`docs/theme-prompts` 最高原则 1/3 + 展示规范 5.2 节）
    - 上传文件的数值没有在线指标的 formatted 值，也没有指标来源 ID。
    - 处理原则：文件来源必须**显式标注来源**（如"来源：上传文件 `回款.xlsx`"），展示格式走 5.2 节"动态加工值"的继承/角色默认规则，**禁止**把文件口径表述为指标平台口径。
@@ -64,7 +63,7 @@
   - 类型推断：整数 / 小数 / 千分位 / 百分比 / 日期（多格式试探）/ 文本；**只做格式判断，不含任何业务词表**
   - 列名归一：trim、去重、空列名补 `列N`，生成稳定 `bizName`
 - `src/uploads.js`（新，`UploadService`）
-  - 校验：扩展名白名单（默认 `csv/xls/xlsx`，可用环境变量扩展其它文本格式）、大小上限、内容签名校验（`PK\x03\x04` 要求 xlsx、OLE 签名识别旧版 xls、`%PDF`/PNG/JPEG/RTF 与非文本内容一律拒绝）、拒绝可注入类型
+  - 校验：扩展名白名单（默认 `csv/tsv/xls/xlsx/png/jpg/jpeg/webp/gif/bmp`）、大小上限、内容签名校验（`PK\x03\x04` 要求 xlsx、OLE 签名识别旧版 xls、图片扩展名必须匹配图片签名；PDF/RTF 与非白名单二进制内容拒绝）、拒绝可注入类型
   - 文件名净化与长度限制（沿用 `codeExecution.js` 的 `sanitizeFileName` 风格）
   - 落 `FILE` 产物 → 调 `fileParsing` → 落派生 `TABLE` 产物 → 调 `datasetProfiler.profileDataset()` 生成字段角色建议
   - 审计：`FILE_UPLOAD` / `FILE_REJECTED` / `FILE_DELETED`
@@ -146,7 +145,7 @@
 ## 8. 需要你确认的三个决策
 
 1. **上传体积与存储**：接受 P0 用 base64 内联、单文件 ≤8MB 吗？还是必须直接上磁盘存储？
-2. **xlsx 是否 P0 必须**：结论是上传入口只暴露 `csv/xls/xlsx`，xlsx 用 YOLO 侧自研读取器解析（不依赖 `pandas`/`openpyxl`）。
+2. **文件解析边界**：CSV/Excel 保留确定性结构解析，确保精确取数；图片以多模态输入交给 Runtime/模型决定识别能力，不能支持时必须明确告知用户，不得猜测。
 3. **文件结果与指标结果同表**：我建议允许同表，但必须带"来源"标注且口径说明分列来源；是否同意这条边界？
 
 ## 9. P0 实施记录（已落地）

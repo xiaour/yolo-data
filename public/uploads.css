@@ -67,6 +67,15 @@
   outline-offset: 3px;
 }
 
+.chat-composer-inner.is-dragging {
+  background: color-mix(in srgb, var(--accent, #3478f6) 4%, transparent);
+}
+
+.chat-composer-inner.is-paste-drop-target .chat-input-shell {
+  outline: 2px dashed var(--accent, #3478f6);
+  outline-offset: 4px;
+}
+
 @media (max-width: 760px) {
   /* 窄屏只留图标，把宽度让给输入区。 */
   .chat-input-shell .attachment-trigger {

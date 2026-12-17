@@ -4,11 +4,19 @@
 
 import * as core from '../core/runtime.js';
 import { chipsMarkup, describeUpload, extensionOf, readAsBase64 } from './fileUploadHelpers.js';
+import { filesFromClipboard, parsePastedTable } from './fileUploadClipboard.js';
 
 const { icon, toast } = core;
 
 const MAX_BYTES = 8 * 1024 * 1024;
-const ACCEPT_EXTENSIONS = ['csv', 'xls', 'xlsx'];
+const ACCEPT_EXTENSIONS = ['csv', 'tsv', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
+const MIME_EXTENSIONS = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/bmp': 'bmp',
+};
 
 let uploads = [];
 
@@ -17,7 +25,7 @@ let uploads = [];
 export function fileUploadTriggerMarkup() {
   return `
     <button class="attachment-add attachment-trigger" id="attachmentAddBtn" type="button"
-      title="上传本地 CSV / XLS / XLSX 参与问数" aria-label="上传本地文件">
+      title="上传表格或图片；也可粘贴文件或表格数据" aria-label="上传本地文件">
       ${icon('plus', '上传本地文件')}<span>本地文件</span>
     </button>
     <input type="file" class="attachment-input" id="attachmentInput" hidden
@@ -58,9 +66,11 @@ export function pendingUploadAttachments() {
 }
 
 async function uploadOne(file, { ensureSession, refresh }) {
-  const extension = extensionOf(file.name);
+  const inferredExtension = MIME_EXTENSIONS[String(file.type ?? '').toLowerCase()] ?? '';
+  const extension = extensionOf(file.name) || inferredExtension;
+  const uploadName = file.name || `clipboard-${Date.now()}.${extension || 'bin'}`;
   if (!ACCEPT_EXTENSIONS.includes(extension)) {
-    return { ok: false, message: `暂不支持 .${extension || '未知'} 文件，请使用 CSV、XLS 或 XLSX` };
+    return { ok: false, message: `暂不支持 .${extension || '未知'} 文件，请使用 CSV、TSV、XLS、XLSX、PNG、JPG、WEBP、GIF 或 BMP` };
   }
   if (file.size > MAX_BYTES) {
     return { ok: false, message: `文件超过 ${Math.floor(MAX_BYTES / 1024 / 1024)}MB 上限` };
@@ -69,7 +79,7 @@ async function uploadOne(file, { ensureSession, refresh }) {
   const contentBase64 = await readAsBase64(file);
   const result = await core.api('/api/workspaces/files', {
     method: 'POST',
-    body: JSON.stringify({ sessionId: session.id, name: file.name, contentBase64 }),
+    body: JSON.stringify({ sessionId: session.id, name: uploadName, contentBase64 }),
   });
   await refresh();
   return { ok: true, result };
@@ -86,6 +96,7 @@ export function bindFileUpload(root, { ensureSession, onUploaded } = {}) {
   // chips 行在没有附件时是隐藏的，因此拖拽热区上移到整个 composer，
   // 保证"拖文件进来就能上传"在有无附件时都成立。
   const dropZone = root.querySelector('.chat-composer-inner') ?? bar;
+  const questionInput = root.querySelector('#questionInput');
   const repaint = () => {
     chipHost.innerHTML = chipsMarkup(uploads);
     if (bar) {
@@ -114,7 +125,7 @@ export function bindFileUpload(root, { ensureSession, onUploaded } = {}) {
             artifactId: outcome.result.file?.artifactId ?? null,
             name: outcome.result.file?.name ?? file.name,
           });
-          toast(`已上传 ${file.name}`);
+          toast(`已上传 ${uploadName}`);
         } else {
           uploads.push({ label: `${file.name} 上传失败`, status: 'error', message: outcome.message });
           toast(outcome.message, 'error');
@@ -135,10 +146,25 @@ export function bindFileUpload(root, { ensureSession, onUploaded } = {}) {
     input.value = '';
     handleFiles(files);
   });
+  questionInput?.addEventListener('paste', (event) => {
+    const clipboardFiles = filesFromClipboard(event.clipboardData);
+    if (clipboardFiles.length > 0) {
+      event.preventDefault();
+      void handleFiles(clipboardFiles);
+      return;
+    }
+    const pastedTable = parsePastedTable(event.clipboardData?.getData('text/plain'));
+    if (!pastedTable) return;
+    event.preventDefault();
+    void handleFiles([new File([pastedTable.content], `clipboard-${Date.now()}.tsv`, {
+      type: 'text/tab-separated-values;charset=utf-8',
+    })]);
+  });
   if (!dropZone) {
     return;
   }
   dropZone.addEventListener('dragover', (event) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
     event.preventDefault();
     dropZone.classList.add('is-dragging');
   });
@@ -150,9 +176,26 @@ export function bindFileUpload(root, { ensureSession, onUploaded } = {}) {
     dropZone.classList.remove('is-dragging');
   });
   dropZone.addEventListener('drop', (event) => {
+    if (!event.dataTransfer?.files?.length) return;
     event.preventDefault();
     dropZone.classList.remove('is-dragging');
     handleFiles(event.dataTransfer?.files);
+  });
+  questionInput?.addEventListener('dragenter', (event) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    event.preventDefault();
+    dropZone.classList.add('is-paste-drop-target');
+  });
+  questionInput?.addEventListener('dragleave', (event) => {
+    if (!event.relatedTarget || !questionInput.contains(event.relatedTarget)) {
+      dropZone.classList.remove('is-paste-drop-target');
+    }
+  });
+  questionInput?.addEventListener('drop', (event) => {
+    if (!event.dataTransfer?.files?.length) return;
+    event.preventDefault();
+    dropZone.classList.remove('is-paste-drop-target', 'is-dragging');
+    void handleFiles(event.dataTransfer.files);
   });
 }
 

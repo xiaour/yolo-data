@@ -4507,3 +4507,11 @@ body.is-query-page .workspace-toggle {
 :root {
   --chat-content-width: 960px;
 }
+
+/* 主导航胶囊态：覆盖主题层对悬停与选中态的默认圆角。 */
+.nav-item,
+.nav-item:hover,
+.nav-item.is-active,
+.nav-item:focus-visible {
+  border-radius: 50px;
+}

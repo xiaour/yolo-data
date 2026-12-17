@@ -6,11 +6,13 @@ import test, { afterEach } from 'node:test';
 import { createApplication as createApplicationBase } from '../src/application.js';
 import { resolveDataSourceRuntimeConfig } from '../src/businessDatasets.js';
 import { DatasourceCrypto } from '../src/datasourceCrypto.js';
+import { installTestCodexRuntime } from './fixtures/testCodexRuntime.js';
 
 const activeApplications = new Set();
 
 async function createApplication(...args) {
   const application = await createApplicationBase(...args);
+  installTestCodexRuntime(application);
   activeApplications.add(application);
   return application;
 }

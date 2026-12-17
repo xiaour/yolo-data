@@ -12,7 +12,7 @@ The platform does not treat model-generated SQL as a trustworthy answer. Models 
 - **Govern business meaning:** bind governed metrics to datasets, formulas, aggregations, scope, and versions; distinguish dataset-defined queries from registered governed metrics.
 - **Control data access:** enforce topic, metric, dataset, row, and column permissions on the server.
 - **Make results reviewable:** retain query contracts, plans, fingerprints, data hashes, workspace artifacts, and audit records.
-- **Keep simple questions fast and complex questions decomposable:** select the execution path on every turn instead of binding an entire conversation to one compute mode.
+- **Use one planning runtime with governed execution:** every data question is planned by the Runtime, while YOLO enforces the same semantic, permission, and evidence gates for simple and complex requests.
 
 ## Design Principles
 
@@ -39,13 +39,13 @@ No data query runs until the contract passes. The platform does not substitute a
 
 Models interpret questions, plan work, select methods, and communicate results. YOLO owns date calculations, permission intersections, field allowlists, and read-only SQL compilation; analysis code operates only on materialized snapshots. Formal report values must bind to source evidence and expressions that the platform independently recomputes. A model's assertion that a result is verified is insufficient.
 
-### 4. Routing is decided per turn
+### 4. Runtime plans every data turn; YOLO owns context
 
-Simple metric questions use the low-latency deterministic path. Comparisons, attribution, diagnosis, reports, and code-driven analysis can use a multi-step planning path. Routing is recalculated on every turn, so an existing planning thread never forces a later simple question onto the complex path. Fast turns are included in the canonical context when a later complex turn resumes planning.
+Codex Runtime plans every question and analysis turn, including simple summaries. If it is unavailable, the request fails explicitly instead of silently switching to another planner. YOLO sessions remain the sole context authority; durable Runtime threads store planning continuity only. Session directives and presentation-only actions remain deterministic platform operations and do not trigger data-query planning.
 
-### 5. Workflow is an execution projection, not a fixed pipeline
+### 5. Workflow is a system Skill, not a fixed pipeline
 
-YOLO defines 14 standard stages as shared vocabulary for runtimes, gates, Skills, audit, and UI presentation. A question does not mechanically execute every stage. The UI displays only work that actually occurred, and Skills participate only in their relevant planning, execution, or validation phases.
+The 14 standard stages are captured in a system-level Workflow Skill loaded into every Runtime turn. They are optional planning vocabulary, not a mandatory pipeline. The server still enforces query contracts, permissions, SQL execution, result checks, and report evidence; instructions cannot replace those hard gates.
 
 ### 6. Results precede narrative
 
@@ -69,11 +69,8 @@ flowchart TB
   API --> AGENT["YOLO Agent Orchestrator"]
   AGENT --> CONTEXT["Conversation context and task state"]
   AGENT --> ROUTER["Per-turn intent and runtime routing"]
-  ROUTER --> FAST["Deterministic fast path"]
-  ROUTER --> PLAN["Multi-step planning runtime"]
-
-  FAST --> CONTRACT["Query contract and deterministic gates"]
-  PLAN --> CONTRACT
+  ROUTER --> PLAN["Per-turn planning Runtime + system Workflow Skill"]
+  PLAN --> CONTRACT["Query contract and deterministic gates"]
   CONTRACT --> TOOLS["Governed query / analysis / Skills"]
   METRICS["Metric catalog / definitions and versions"] --> CONTRACT
   TOOLS --> DATA["Business datasets / read-only SQL"]

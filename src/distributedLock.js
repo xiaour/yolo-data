@@ -38,7 +38,7 @@ function createPlatformLock(database) {
     async acquire(key, owner, ttlMs = 30_000) {
       const now = Date.now();
       const expiresAt = new Date(now + ttlMs).toISOString();
-      if (database.knexStore?.backend === 'mysql') {
+      if ((database.backend ?? database.knexStore?.backend) === 'mysql') {
         const rows = await database.query('SELECT owner, expires_at AS expiresAt FROM session_locks WHERE `key` = ?', [String(key)]);
         const current = rows[0];
         if (current && Date.parse(current.expiresAt) > now) return false;

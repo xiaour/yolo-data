@@ -183,8 +183,15 @@ uploads:
   # Allowed file extensions / 允许的文件扩展名
   allowedExtensions:
     - csv
+    - tsv
     - xls
     - xlsx
+    - png
+    - jpg
+    - jpeg
+    - webp
+    - gif
+    - bmp
 
 datasource:
   # Encryption key for data-source credentials; blank generates data/.datasource-key / 数据源凭据加密密钥；留空时自动生成到 data/.datasource-key

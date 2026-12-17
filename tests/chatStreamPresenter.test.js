@@ -50,6 +50,7 @@ test('chat stream presenter exposes tool activity without private reasoning', ()
 test('Codex plan replaces fixed workflow progress with dynamic readable steps', () => {
   const present = createChatStreamPresenter();
   present({ type: 'run_started' });
+  assert.equal(present({ type: 'runtime_selected', runtime: { mode: 'codex' } })[0].type, 'execution_reset');
   present({ type: 'workflow_stage', stage: { code: 'PLAN', status: 'RUNNING' } });
   const events = present({
     type: 'codex_plan_updated',
@@ -58,13 +59,23 @@ test('Codex plan replaces fixed workflow progress with dynamic readable steps', 
       { id: '2', status: 'in_progress', title: '查询销售明细' },
     ],
   });
-  assert.equal(events[0].type, 'execution_reset');
-  assert.deepEqual(events.slice(1).map((event) => event.title), [
+  assert.deepEqual(events.map((event) => event.title), [
     '确认时间和指标', '查询销售明细',
   ]);
   assert.deepEqual(present({
     type: 'workflow_stage', stage: { code: 'EXECUTE', status: 'RUNNING' },
   }), []);
+});
+
+test('Codex pending future plan nodes are not shown before they start', () => {
+  const present = createChatStreamPresenter();
+  present({ type: 'runtime_selected', runtime: { mode: 'codex' } });
+  const events = present({ type: 'codex_plan_updated', seq: 4, steps: [
+    { id: '1', status: 'in_progress', title: '确认指标' },
+    { id: '2', status: 'pending', title: '查询数据' },
+  ] });
+  assert.deepEqual(events.map(item => item.title), ['确认指标']);
+  assert.equal(events[0].sequence, 4);
 });
 
 test('assistant text chunks preserve the complete answer', () => {

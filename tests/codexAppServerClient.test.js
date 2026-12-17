@@ -110,6 +110,7 @@ test('Codex harness exposes YOLO tools as dynamic tools in a read-only thread', 
   assert.equal(captured.threadParams.ephemeral, false);
   assert.equal(captured.threadParams.dynamicTools[0].name, 'resolve_query');
   assert.match(captured.threadParams.baseInstructions, /system policy/);
+  assert.match(captured.threadParams.developerInstructions, /system Workflow Skill/);
 });
 
 test('Codex app-server resumes an existing durable thread with updated instructions', async () => {
@@ -232,6 +233,28 @@ test('Codex harness sends the authoritative YOLO ContextEnvelope on every durabl
   assert.match(secondInput, /中间 Fast turn/);
   assert.match(secondInput, /只看华东地区/);
   assert.equal(captured[1].threadId, 'thread-created');
+});
+
+test('Codex harness passes current image attachments as multimodal runtime inputs', async () => {
+  const captured = [];
+  const client = {
+    runTurn: async (request) => {
+      captured.push(request);
+      return { content: '识别完成', trace: [], threadId: 'thread-image', turnId: 'turn-image' };
+    },
+    close() {},
+  };
+  const harness = new CodexAppServerHarness({ enabled: true, cwd: process.cwd(), client });
+  await harness.run({
+    messages: [{ role: 'user', content: '请分析这张图片' }],
+    tools: [],
+    executeTool: async () => ({}),
+    inputImages: [{ name: 'chart.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,aW1hZ2U=' }],
+  });
+  const input = captured[0].turnParams.input;
+  assert.equal(input[1].type, 'image');
+  assert.equal(input[1].url, 'data:image/png;base64,aW1hZ2U=');
+  assert.match(input[0].text, /chart\.png \(image\/png\)/);
 });
 
 test('Codex runtime uses login-free local providers by default', () => {

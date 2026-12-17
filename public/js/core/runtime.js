@@ -27,7 +27,7 @@ const PAGE_META = {
   permissions: ['数据权限', '配置用户可见主题、指标、行级过滤和列级脱敏'],
   growth: ['质量运营', '跟踪用户反馈、知识缺口与 LLM 调用质量'],
   audit: ['运行审计', '跟踪指标连接、权限变更、智能问数执行和数据集查询记录'],
-  settings: ['系统设置', '配置指标平台模块和平台运行策略'], memory: ['记忆管理', '查看与维护用户沉淀的长期记忆'],
+  settings: ['系统管理', '管理平台运行策略、质量运营与运行审计'], memory: ['记忆管理', '查看与维护用户沉淀的长期记忆'],
   guide: ['使用引导', '按角色完成关键动作，从登录到第一次自主问数'], help: ['帮助中心', '搜索问题，或按角色浏览文档'],
 };
 
@@ -491,7 +491,7 @@ function setActivePage(page) {
   const [title, subtitle] = meta;
   document.getElementById('pageTitle').textContent = title;
   document.getElementById('pageSubtitle').textContent = subtitle;
-  renderPage();
+  return renderPage();
 }
 
 async function loadBootstrap(userId) {
@@ -683,13 +683,13 @@ function applyLocation() {
     state.themeEditorThemeId = route.themeId ?? null;
   }
   if (route.page === 'memory') {
-    // 「我的记忆」只看本人，「记忆管理」（系统设置进入）才允许管理员查看全部用户。
+    // 「我的记忆」只看本人，「记忆管理」（系统管理进入）才允许管理员查看全部用户。
     state.memoryScope = route.memoryScope === 'all' ? 'all' : 'self';
     if (state.memoryScope !== 'all') {
       state.memoryUserId = null;
     }
   }
-  setActivePage(route.page);
+  return setActivePage(route.page);
 }
 
 async function loadPageModule(page) {
@@ -755,6 +755,7 @@ export async function initialize() {
     mountAuthGate(document.getElementById('appMain'), {
       onAuthenticated: enterWorkspace,
       toast,
+      hydrateIcons,
     });
     const session = await readSession();
     if (!session?.authenticated) {
@@ -772,7 +773,7 @@ export async function initialize() {
 
 async function enterWorkspace() {
   await loadBootstrap();
-  applyLocation();
+  await applyLocation();
   await guideTour('auto');
 }
 

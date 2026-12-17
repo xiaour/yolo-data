@@ -1,5 +1,13 @@
 import { escapeAttr, escapeHtml, formatDurationSeconds } from '../core/runtime.js';
 
+const AUDIT_LABELS = {
+  source: '来源', eventSequence: '事件序号', firstEventSequence: '首次出现序号',
+  occurredAt: '发生时间', workflowStage: '工作阶段', action: '工具动作',
+  contractId: '查询契约', queryFingerprint: '查询指纹', dataHash: '结果哈希',
+  artifactId: '产物 ID', planStepId: 'Runtime 计划步骤', category: '步骤类别',
+  runtimeItemId: 'Runtime 项目 ID',
+};
+
 function normalizeStatus(status) {
   const value = String(status ?? '').toLowerCase();
   if (value === 'running') return 'running';
@@ -15,11 +23,14 @@ function renderItems(items) {
     ${visible.map((item) => {
       const status = normalizeStatus(item.status);
       const detail = String(item.detail ?? '').replace(/\s+/g, ' ').trim().slice(0, 180);
+      const audit = Object.entries(item.audit ?? {}).filter(([, value]) => value !== null && value !== undefined && value !== '')
+        .map(([key, value]) => `<div><dt>${escapeHtml(AUDIT_LABELS[key] ?? key)}</dt><dd>${escapeHtml(String(value))}</dd></div>`).join('');
       return `<li class="live-agent-progress-item execution-timeline-item is-${status}">
         <span class="live-agent-progress-mark" aria-hidden="true"></span>
         <span class="live-agent-progress-copy"><strong>${escapeHtml(item.title)}</strong>${detail ? `<small>${escapeHtml(detail)}</small>` : ''}</span>
         ${item.durationMs != null ? `<time>${formatDurationSeconds(item.durationMs)}</time>` : status === 'running' ? '<time>执行中</time>' : ''}
         ${item.artifactId ? `<button class="execution-timeline-artifact" type="button" data-open-process-artifact="${escapeAttr(item.artifactId)}">查看产物</button>` : ''}
+        ${audit ? `<details class="execution-timeline-audit"><summary>审计</summary><dl>${audit}</dl></details>` : ''}
       </li>`;
     }).join('')}
   </ol>`;

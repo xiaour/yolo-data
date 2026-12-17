@@ -34,3 +34,29 @@ test('Codex timeline uses dynamic plan and tool events without private content',
   ]);
   assert.doesNotMatch(JSON.stringify(timeline), /不应暴露/);
 });
+
+test('Codex timeline keeps completed plan and tool events in observed sequence and hides future pending steps', () => {
+  const timeline = buildExecutionTimeline({
+    codexEvents: [
+      { type: 'codex_plan_updated', seq: 1, timestamp: '2026-12-01T00:00:00Z', steps: [
+        { id: '1', status: 'in_progress', title: '确认销售指标' },
+        { id: '2', status: 'pending', title: '汇总结果' },
+      ] },
+      { type: 'codex_plan_updated', seq: 5, timestamp: '2026-12-01T00:00:05Z', steps: [
+        { id: '1', status: 'completed', title: '确认销售指标' },
+        { id: '2', status: 'in_progress', title: '汇总结果' },
+      ] },
+      { type: 'codex_turn_completed', seq: 9, status: 'completed' },
+    ],
+    processSteps: [
+      { id: 'tool-1', sequence: 3, stageCode: 'EXECUTE', status: 'success', title: '读取销售明细' },
+      { id: 'tool-2', sequence: 7, stageCode: 'EXECUTE', status: 'success', title: '执行销售额汇总' },
+    ],
+  });
+
+  assert.deepEqual(timeline.map(item => item.title), [
+    '确认销售指标', '读取销售明细', '汇总结果', '执行销售额汇总',
+  ]);
+  assert.ok(timeline.every(item => item.status === 'done'));
+  assert.deepEqual(timeline.map(item => item.sequence), [1, 3, 5.001, 7]);
+});

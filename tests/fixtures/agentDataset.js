@@ -1,10 +1,12 @@
 import { createApplication } from '../../src/application.js';
+import { installTestCodexRuntime } from './testCodexRuntime.js';
 
 // Keep context, permissions, compilation, SQL execution and audit real. Only the
 // network pool is replaced by SQLite, using the same generated SELECT and binds.
 export async function createAgentApplication(config) {
   const application = await createApplication(config);
-  return configureAgentDataset(application);
+  configureAgentDataset(application);
+  return installTestCodexRuntime(application);
 }
 
 export function configureAgentDataset(application) {

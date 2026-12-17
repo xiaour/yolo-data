@@ -36,6 +36,22 @@ test('platform leases exclude another connection and preserve owner checks', asy
   }
 });
 
+test('MySQL platform leases use MySQL-compatible lock acquisition SQL', async () => {
+  const statements = [];
+  const database = {
+    backend: 'mysql',
+    async query() { return []; },
+    async execute(sql) {
+      statements.push(sql);
+      return { affectedRows: 1 };
+    },
+  };
+  const lock = createDistributedLock({ database });
+
+  assert.equal(await lock.acquire('session:1', 'owner'), true);
+  assert.match(statements[0], /INSERT INTO session_locks \(`key`, owner, expires_at\)/);
+  assert.doesNotMatch(statements[0], /ON CONFLICT/i);
+});
 test('Redis mode without a supplied client fails explicitly', async () => {
   const lock = createDistributedLock({ backend: 'redis' });
   assert.equal(lock.enabled, false);

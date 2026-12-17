@@ -14,7 +14,7 @@ import {
 } from './chartIntent.js';
 import { validateAnalysisOutputsAsync } from './analysisArtifact.js';
 import { ANALYSIS_RESULT_FILE, buildAnalysisContractPrompt } from './analysisContract.js';
-import { inferAnalysisRequest, TASK_KINDS } from './analysisRequest.js';
+import { inferAnalysisRequest } from './analysisRequest.js';
 import { buildSystemPrompt } from './agentPlanner.js';
 import { buildArtifactTitle, buildSessionFileName } from './fileName.js';
 import { rankIndicators, sortIndicators } from './indicatorSearch.js';
@@ -58,6 +58,7 @@ import { resolveQueryLimit } from './queryLimit.js';
 import { createProgressiveAnswerEmitter } from './answerStream.js';
 import { createProcessArtifactRecorderAsync } from './processArtifacts.js';
 import { appendUserQuestionWithAttachmentsAsync } from './chatAttachments.js';
+import { resolveRuntimeImageAttachments } from './runtimeImageAttachments.js';
 import { tokenBudgetError } from './tokenBudget.js';
 import { USER_MEMORY_TOOLS, createUserMemoryToolHandler } from './userMemoryTools.js';
 import { TOOL_DEFINITIONS } from './agentToolDefinitions.js';
@@ -98,10 +99,6 @@ import {
   publicContextDecision,
 } from './turnContext.js';
 import { analyzeWithPlugins, resolveWithPlugins } from './analysisPluginRegistry.js';
-import {
-  buildSemanticFastPathDraft,
-  resolveSemanticFastPathCandidate,
-} from './fastQueryPath.js';
 import {
   AgentRuntimeCache,
   buildCacheKey,
@@ -974,18 +971,20 @@ export class MetricAgentService {
       contextReason: conversationContext.reason,
       turnType: conversationContext.turnType,
     });
-    const runtimeDecision = this.computeModeRouter
-      ? this.computeModeRouter.select({
-        requestedMode: computeMode,
-        fastHarness,
-        codexHarness,
-        question: resolvedQuestion,
-        analysisRequest,
-        analysisMode,
-      })
-      : {
-        requested: 'fast', resolved: 'fast', reason: 'legacy_runtime', harness: fastHarness,
-      };
+    if (!this.computeModeRouter) {
+      throw Object.assign(new Error('Codex Runtime 路由未初始化，无法执行问数。'), {
+        code: 'CODEX_RUNTIME_UNAVAILABLE', statusCode: 503,
+      });
+    }
+    const runtimeBypassReason = conversationContext.turnType === TURN_TYPES.INSTRUCTION
+      ? 'platform_session_instruction'
+      : detectChartRestyle(normalizedQuestion) ? 'platform_presentation_only' : '';
+    const runtimeDecision = this.computeModeRouter.select({
+      requestedMode: computeMode,
+      platformHarness: fastHarness,
+      codexHarness,
+      bypassReason: runtimeBypassReason,
+    });
     const activeHarness = runtimeDecision.harness;
     const semanticCatalog = filterIndicatorsByScope(await this.database.localIndicators?.listAsync({ limit: 500, enabledOnly: true }) ?? [], scope);
     const capabilityVersion = createCapabilityVersion({
@@ -1130,6 +1129,12 @@ export class MetricAgentService {
         artifactIds: attachmentArtifactIds,
       });
     }
+    const runtimeImages = await resolveRuntimeImageAttachments({
+      workspace: this.workspace,
+      userId: user.id,
+      sessionId: session.id,
+      artifactIds: attachmentArtifactIds,
+    });
     const answerStartedAt = Date.now();
     const carriedExecutions = Array.isArray(carryForward?.executions)
       ? carryForward.executions
@@ -1162,12 +1167,17 @@ export class MetricAgentService {
       artifactIds: generatedWorkspaceArtifactIds,
     });
     const appendProcessStep = (step) => {
-      processSteps.push(step);
+      const recordedStep = {
+        ...step,
+        sequence: step.sequence ?? eventSequence + 1,
+        occurredAt: step.occurredAt ?? new Date().toISOString(),
+      };
+      processSteps.push(recordedStep);
       emit({
         type: 'process_step',
-        step: { ...step },
+        step: recordedStep,
       });
-      return step;
+      return recordedStep;
     };
     const startWorkflowStage = (code, summary = '') => {
       const stage = workflow.stageMap.get(code);
@@ -3260,22 +3270,6 @@ export class MetricAgentService {
           stage: 'CONTRACT_GATE',
         },
       });
-      if (!result.valid && options.fastPath) {
-        emit({
-          type: 'warning',
-          code: 'SEMANTIC_FAST_PATH_REJECTED',
-          message: '语义快车道未通过完整门禁，自动回退到 DataAgent 工作流。',
-          issues: result.issues,
-        });
-        return {
-          valid: false,
-          contractId,
-          issues: result.issues,
-          coverage: result.contract.coverage,
-          normalized: null,
-          fastPathRejected: true,
-        };
-      }
       if (result.valid) {
         invalidContractAttempts = 0;
         pendingValueCandidates = [];
@@ -3765,103 +3759,6 @@ export class MetricAgentService {
       );
     }
     let harnessResult;
-    let semanticFastPathUsed = false;
-    let semanticFastPathError = null;
-    const canUseSemanticFastPath = businessDatasets.length > 0
-      && analysisRequest.taskKind === TASK_KINDS.QUERY
-      && !reuseArtifactsOnly
-      && conversationContext.turnType !== TURN_TYPES.INSTRUCTION
-      && ['NEW_TOPIC', 'INDEPENDENT'].includes(conversationContext.mode);
-    if (canUseSemanticFastPath) {
-      const selection = await resolveSemanticFastPathCandidate({
-        question: resolvedQuestion,
-        theme,
-          indicators: semanticCatalog,
-        datasets: businessDatasets,
-        preferredDatasetId: primaryBusinessDatasetId,
-        loadDatasetFields: (dataset) => this.businessDatasets.getDatasetFieldsAsync(
-          dataset.id,
-          true,
-        ),
-      });
-      if (selection.ambiguous) {
-        emit({
-          type: 'warning',
-          code: 'SEMANTIC_FAST_PATH_AMBIGUOUS_DATASET',
-          message: `多个业务数据集都匹配当前指标口径（${selection.eligibleDatasetIds.join('、')}），不会自动选择数据源，转入完整问数流程。`,
-        });
-      }
-      if (!selection.candidate && selection.errors.length > 0) {
-        semanticFastPathError = selection.errors[0].error;
-      }
-      if (selection.candidate) {
-        const fastDataset = selection.candidate.dataset;
-        const fastPathStartedAt = Date.now();
-        try {
-          const definition = await getBusinessDatasetDefinition({
-            datasetId: fastDataset.id,
-          });
-          const fastPath = buildSemanticFastPathDraft({
-            question: resolvedQuestion,
-            theme,
-            datasetFields: definition.fields ?? [],
-            dataset: fastDataset,
-            indicators: semanticCatalog,
-          });
-          if (!fastPath.eligible) {
-            throw Object.assign(new Error(fastPath.reason), { semanticFastPathIneligible: true });
-          }
-          startWorkflowStage('SEMANTIC_DISCOVERY', '语义快车道检索业务数据集');
-          completeWorkflowStage('SEMANTIC_DISCOVERY', {
-            summary: `语义包唯一命中，优先使用数据集「${fastDataset.name}」`,
-            detail: `${fastPath.metricMatches.length} 个指标口径，${fastPath.timeMentions.length} 个时间窗口`,
-          });
-          emit({
-            type: 'semantic_fast_path',
-            metric: fastPath.metricMatches[0].concept,
-            datasetId: fastDataset.id,
-            reason: fastPath.reason,
-          });
-          const compiled = await compileQueryContract({
-            ...fastPath.draft,
-            sourceType: 'BUSINESS_DATASET',
-            datasetId: fastDataset.id,
-          }, { fastPath: true });
-          if (compiled.valid) {
-            await executeQueryContract({
-              contractId: compiled.contractId,
-            });
-            semanticFastPathUsed = true;
-            harnessResult = {
-              content: '',
-              trace: [],
-              semanticFastPath: true,
-            };
-            appendProcessStep({
-              id: `step-${processSteps.length + 1}`,
-              type: 'semantic_fast_path',
-              stageCode: 'EXECUTE',
-              status: 'success',
-              name: 'execute_semantic_fast_path',
-              skillCode: 'semantic_policy',
-              skillName: '语义快车道',
-              title: '语义包确定性执行',
-              detail: `${fastPath.metricMatches[0].concept} 已由主题语义包唯一解析，直接编译契约并查询`,
-              durationMs: Date.now() - fastPathStartedAt,
-            });
-          }
-        } catch (error) {
-          if (!error.semanticFastPathIneligible) {
-            semanticFastPathError = error;
-            emit({
-              type: 'warning',
-              code: 'SEMANTIC_FAST_PATH_FAILED',
-              message: `语义快车道执行失败，已回退到 DataAgent 工作流：${error.message}`,
-            });
-          }
-        }
-      }
-    }
     // “换个图表类型”是展示层操作：复用上一轮锁定结果按请求类型原生渲染，
     // 不重新取数、不生成图表图片，也不让模型介入。
     let chartRestyleApplied = false;
@@ -3959,7 +3856,7 @@ export class MetricAgentService {
           content: '',
           toolCalls: [],
         });
-      } else if (!semanticFastPathUsed) {
+      } else {
         harnessResult = await activeHarness.run({
           messages: [
             { role: 'system', content: systemPrompt },
@@ -3973,6 +3870,7 @@ export class MetricAgentService {
           ],
           tools: enabledTools,
           executeTool,
+          inputImages: runtimeImages,
           metadata: {
             userId: user.id,
             sessionId: session.id,
@@ -4011,16 +3909,6 @@ export class MetricAgentService {
             traceId: runTraceId,
           },
           onEvent: emit,
-        });
-      } else {
-        emit({
-          type: 'runtime_response',
-          provider: 'deterministic-semantic-policy',
-          model: 'platform-fast-path',
-          content: '',
-          toolCalls: toolTrace
-            .filter((item) => item.type === 'tool_call')
-            .map((item) => ({ name: item.name, args: item.args })),
         });
       }
       if (
@@ -4064,6 +3952,7 @@ export class MetricAgentService {
           processSteps,
           executionTimeline: buildExecutionTimeline({
             workflow: workflow.toJSON(), processSteps, codexEvents: executionEvents,
+            runtimeMode: activeHarness.mode,
           }),
           skills: skills.map((skill) => ({
             code: skill.code,
@@ -4378,7 +4267,6 @@ export class MetricAgentService {
     const { baseMessage: baseFinalMessage } = composeAnswerMessage({
       reportMessage,
       deterministicMessage,
-      semanticFastPathError: queryExecutions.length === 0 ? semanticFastPathError : null,
       clarificationExhausted,
       harnessContent: harnessResult.content,
       carryForwardSummary: carryForward?.lastSummary,
@@ -4421,7 +4309,6 @@ export class MetricAgentService {
     const { finalMessage } = composeAnswerMessage({
       reportMessage,
       deterministicMessage,
-      semanticFastPathError: queryExecutions.length === 0 ? semanticFastPathError : null,
       clarificationExhausted,
       harnessContent: harnessResult.content,
       carryForwardSummary: carryForward?.lastSummary,
@@ -4620,7 +4507,9 @@ export class MetricAgentService {
         workflow: workflowSnapshot,
         processSteps,
         codexEvents: executionEvents,
+        runtimeMode: activeHarness.mode,
       }),
+      runtimeEvents: executionEvents,
       runtime: {
         mode: activeHarness.mode ?? 'unknown',
         computeMode: runtimeDecision.resolved,
